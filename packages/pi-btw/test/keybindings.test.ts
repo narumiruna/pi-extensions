@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as tui from "@earendil-works/pi-tui";
 import {
   isKittyProtocolActive,
   KeybindingsManager,
@@ -16,6 +17,8 @@ import {
   validateBtwShortcutEdit,
 } from "../src/keybindings.js";
 import { BtwPasteGuard } from "../src/paste-guard.js";
+
+vi.mock(import("@earendil-works/pi-tui"), async (importOriginal) => ({ ...(await importOriginal()) }));
 
 test.each([false, true])("manual import fallback respects terminal mode %s", (kitty) => {
   setKittyProtocolActive(kitty);
@@ -225,6 +228,19 @@ test.each(["\u001b[112;6u", "\u001b[80;6u", "\u001b[112;70u", "\u001b[27;6;80~",
     assert.equal(shortcuts.matches(input, "cycleThinkingLevel"), true);
   },
 );
+
+test("shortcut resolution scans the legacy inputs once per candidate and negotiated mode", () => {
+  setKittyProtocolActive(false);
+  const matcher = vi.spyOn(tui, "matchesKey");
+  const scans = () => matcher.mock.calls.filter(([input, key]) => input === "\0" && key === "ctrl+r").length;
+  const shortcuts = resolveBtwShortcuts({}, manager());
+  assert.equal(scans(), 1);
+  assert.equal(shortcuts.label("bringToMain"), "Ctrl+R");
+  assert.equal(scans(), 1);
+  setKittyProtocolActive(true);
+  assert.equal(shortcuts.label("bringToMain"), "Ctrl+R");
+  assert.equal(scans(), 2);
+});
 
 test("hints and matching revalidate after asynchronous terminal negotiation changes mode", () => {
   setKittyProtocolActive(true);

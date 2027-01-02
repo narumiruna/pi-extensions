@@ -32,6 +32,8 @@ import {
   MIN_BTW_SPLIT_COLUMNS,
 } from "./workspace-layout.js";
 
+const OPENING_HINT_DELAY_MS = 150;
+
 type BtwCustomOptions = Parameters<ExtensionCommandContext["ui"]["custom"]>[1];
 type BtwCustomFactory<T> = (
   tui: TUI,
@@ -157,7 +159,8 @@ class BtwFullscreenHost<T> implements Component {
   private removeHardCancelListener: (() => void) | undefined;
   private removeUpstreamAbortListener: (() => void) | undefined;
   private started = false;
-  private splitReady = false;
+  private showOpeningHint = false;
+  private firstFrameRendered = false;
   private disposed = false;
   private finished = false;
   private parentRestorePromise: Promise<void> | undefined;
@@ -215,6 +218,7 @@ class BtwFullscreenHost<T> implements Component {
   }
 
   render(width: number): string[] {
+    if (!this.showOpeningHint) return [];
     return [truncateToWidth(this.theme.fg("muted", "Opening btw side thread…"), width)];
   }
 
@@ -231,6 +235,26 @@ class BtwFullscreenHost<T> implements Component {
     }
   }
 
+  private async enter() {
+    const hintTimer = setTimeout(() => {
+      if (this.disposed || this.options.canRestoreParent?.() === false) return;
+      this.showOpeningHint = true;
+      this.parent.requestRender();
+    }, OPENING_HINT_DELAY_MS);
+    hintTimer.unref();
+    try {
+      return await Promise.all([
+        this.handoff.enter(() => this.createTui(this.parent, this.theme, this.keybindings, this.options)),
+        Promise.resolve().then(() =>
+          resolveBtwShortcuts(this.options.keybindings, this.keybindings, this.options.copyOnSelect ?? true),
+        ),
+      ]);
+    } finally {
+      clearTimeout(hintTimer);
+      this.showOpeningHint = false;
+    }
+  }
+
   private async start(): Promise<void> {
     if (this.started || this.finished) return;
     this.started = true;
@@ -242,18 +266,12 @@ class BtwFullscreenHost<T> implements Component {
         getParentFullscreenLayout(this.parent);
         getParentFullscreenScrollView(this.parent);
       }
-      this.fullscreen = await this.handoff.enter(() =>
-        this.createTui(this.parent, this.theme, this.keybindings, this.options),
-      );
-      if (!this.fullscreen || this.disposed || this.finished || this.options.canRestoreParent?.() === false) {
+      const [fullscreen, shortcuts] = await this.enter();
+      if (!fullscreen || this.disposed || this.finished || this.options.canRestoreParent?.() === false) {
         throw new FullscreenUiDisposedError();
       }
+      this.fullscreen = fullscreen;
       this.watchMainThreadUpdates();
-      const shortcuts = resolveBtwShortcuts(
-        this.options.keybindings,
-        this.keybindings,
-        this.options.copyOnSelect ?? true,
-      );
       setBtwShortcuts(this.fullscreen, shortcuts);
       setBtwKeybindings(this.fullscreen, this.keybindings);
       setBtwHostInputBlockers(
@@ -678,16 +696,14 @@ class BtwFullscreenHost<T> implements Component {
             }
             if (splitPane && this.mainThreadInput.focused) splitPane.activatePane("main");
             else fullscreen.setFocus(component);
-            fullscreen.requestRender();
-            if (
-              splitPane &&
-              !this.splitReady &&
-              !this.disposed &&
-              !this.finished &&
-              !this.lifetimeController.signal.aborted
-            ) {
-              this.splitReady = true;
-              this.options.onSplitReady?.();
+            if (this.firstFrameRendered) {
+              fullscreen.requestRender();
+            } else {
+              fullscreen.renderNow();
+              this.firstFrameRendered = true;
+              if (splitPane && !this.disposed && !this.finished && !this.lifetimeController.signal.aborted) {
+                this.options.onSplitReady?.();
+              }
             }
           }
         })
