@@ -99,7 +99,9 @@ export function inlineMarkupExtension(
             },
             pi.events ? (href) => requestViewer(pi.events, sessionManager, href) : undefined,
           );
-          const selection = createTranscriptSelection(tui, theme, indent);
+          const selection = createTranscriptSelection(tui, theme, indent, (x, y) =>
+            copy.beginFilePress(x, y, preview.dismiss),
+          );
           const preview = createHoverPreview(tui, theme, cwd, (href) => current.wiki?.findPreview(href), marker, copy);
           const current: Session = {
             cwd,

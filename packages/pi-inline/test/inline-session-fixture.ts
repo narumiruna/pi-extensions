@@ -28,6 +28,7 @@ export async function startInlineSession(
 ) {
   const on = vi.fn<(event: string, handler: unknown) => void>();
   const emit = vi.fn<ExtensionAPI["events"]["emit"]>();
+  const notify = vi.fn<ExtensionUIContext["notify"]>();
   const registerMarkdownTransformer = vi.fn<(transform: MarkdownTransformer) => void>();
   const registerCommand = vi.fn<ExtensionAPI["registerCommand"]>();
   extension({ on, registerCommand, registerMarkdownTransformer, events: { emit } } as unknown as ExtensionAPI);
@@ -48,7 +49,7 @@ export async function startInlineSession(
     mode: "tui",
     hasUI: true,
     sessionManager: {},
-    ui: { setWidget },
+    ui: { setWidget, notify },
   } as unknown as ExtensionCommandContext;
   const startWidget = (mode: ExtensionContext["mode"] = "tui") =>
     start({ type: "session_start", reason: "startup" }, { ...ctx, mode });
@@ -62,6 +63,7 @@ export async function startInlineSession(
   return {
     invalidate,
     emit,
+    notify,
     sessionManager: ctx.sessionManager,
     requestRender,
     settings,

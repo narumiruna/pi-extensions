@@ -10,6 +10,7 @@ import {
   type OverlayHandle,
   ProcessTerminal,
   ScrollView,
+  StdinBuffer,
   setCapabilityOverrides,
   stripTerminalSequences,
   type Terminal,
@@ -429,18 +430,24 @@ test("ignores late offers and skips the viewer protocol for images", async ({ on
   expect(open).not.toHaveBeenCalled();
 });
 
-test("lets Pi open the link itself but not its adjacent copy button", async ({ onTestFinished }) => {
+const destination = "./Release%20Notes.md#L2-L4";
+const fileLink = `[Notes](${destination})`;
+
+async function nativeFixture(
+  onTestFinished: (cleanup: () => void) => void,
+  { source = `已完成修正計畫：${fileLink}`, width = 40, copyOnSelect = true } = {},
+) {
   onTestFinished(stubRawInput());
-  let input: ((data: string) => void) | undefined;
+  const input = new StdinBuffer();
   const noop = () => {};
   const terminal: Terminal = {
-    columns: 40,
+    columns: width,
     rows: 10,
     kittyProtocolActive: false,
     start(listener) {
-      input = listener;
+      input.on("data", listener);
     },
-    stop: noop,
+    stop: () => input.destroy(),
     drainInput: async () => {},
     write: noop,
     moveBy: noop,
@@ -454,30 +461,200 @@ test("lets Pi open the link itself but not its adjacent copy button", async ({ o
     setProgramStatus: noop,
   };
   const openUrl = vi.fn();
-  const nativeCopy = vi.fn(async (): Promise<true> => true);
-  const tui = new TuiAltScreen(terminal, false, undefined, { openUrl, copySelection: nativeCopy });
+  const nativeCopy = vi.fn(async (_text: string) => true);
+  const tui = new TuiAltScreen(terminal, false, undefined, { openUrl, copyOnSelect, copySelection: nativeCopy });
   const session = await startInlineSession(extension, fixtureRoot, tui);
   onTestFinished(session.stop);
-  const href = "./notes.md#L2";
-  const markdown = new Markdown(`[Notes](${href})`, 0, 0, getMarkdownTheme(), undefined, {
-    transform: (source, width) => session.render(source, "assistant", width),
+  const flash = vi.spyOn(tui, "flash").mockImplementation(() => {});
+  const overlays = vi.spyOn(tui, "showOverlay");
+  const markdown = new Markdown(source, 0, 0, getMarkdownTheme(), undefined, {
+    transform: (text, columns) => session.render(text, "assistant", columns),
   });
   tui.setLayoutRoot(new ScrollView(markdown, { primary: true }));
   tui.start();
   onTestFinished(() => tui.stop());
   tui.renderNow(true);
-  for (const x of [1, fileLabelColumn]) {
-    for (const suffix of ["M", "m"]) {
-      const report = `\x1b[<0;${x + 1};1${suffix}`;
-      input?.(report);
-      process.stdin.emit("data", report);
-    }
-    await Promise.resolve();
-    if (x === 1) expect(openUrl).not.toHaveBeenCalled();
+  const icons = tui.getScreenLines().flatMap((row, y) => {
+    const text = stripTerminalSequences(row);
+    return Array.from(text.matchAll(/📄/gu), ({ index }) => ({ x: visibleWidth(text.slice(0, index)), y }));
+  });
+  function report(type: "down" | "up" | "drag" | "move" | "wheel", offset = 0, icon = 0) {
+    const { x, y } = icons[icon];
+    const button = { down: 0, up: 0, drag: 32, move: 35, wheel: 65 }[type];
+    return `\x1b[<${button};${x + offset + 1};${y + 1}${type === "up" ? "m" : "M"}`;
   }
-  expect(openUrl).toHaveBeenCalledExactlyOnceWith(pathToFileURL(join(fixtureRoot, "notes.md")).href);
-  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(href);
-  expect(nativeCopy).not.toHaveBeenCalled();
+  function send(chunk: string) {
+    input.process(chunk);
+    process.stdin.emit("data", chunk);
+  }
+  return { ...session, tui, markdown, flash, overlays, nativeCopy, openUrl, icons, report, send };
+}
+
+test.for([
+  { name: "left", from: 0, to: 0 },
+  { name: "right", from: 1, to: 1 },
+  { name: "left to right", from: 0, to: 1 },
+  { name: "right to left", from: 1, to: 0 },
+  { name: "motion on the same cell", from: 0, drag: 0, to: 0 },
+  { name: "motion across cells", from: 0, drag: 1, to: 1 },
+  { name: "motion back to the first cell", from: 0, drag: 1, to: 0 },
+  { name: "manual selection copy", from: 1, drag: 0, to: 0, copyOnSelect: false },
+  { name: "batched motion after release", from: 0, to: 0, move: "batched" },
+  { name: "separate motion after release", from: 0, to: 0, move: "separate" },
+])("copies only the file destination: $name", async ({ from, to, drag, move, copyOnSelect }, { onTestFinished }) => {
+  const f = await nativeFixture(onTestFinished, { copyOnSelect });
+  const { report, send } = f;
+  const click = report("down", from) + (drag === undefined ? "" : report("drag", drag)) + report("up", to);
+  send(click + (move === "batched" ? report("move", to) : ""));
+  await Promise.resolve();
+  if (move === "separate") send(report("move", to));
+  await Promise.resolve();
+  expect(f.nativeCopy).not.toHaveBeenCalled();
+  expect(f.tui.hasActiveSelection()).toBe(false);
+  expect(f.openUrl).not.toHaveBeenCalled();
+  expect(f.overlays).not.toHaveBeenCalled();
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(destination);
+  expect(f.flash).toHaveBeenCalledExactlyOnceWith("Copied!");
+});
+
+test.for([0, 1])(
+  "copies from cell %i of a wrapped adjacent icon but leaves its label to Pi",
+  async (cell, { onTestFinished }) => {
+    const f = await nativeFixture(onTestFinished, { source: `[第一份](a)${fileLink}`, width: 10 });
+    expect(f.icons[1].y).toBeGreaterThan(f.icons[0].y);
+    for (const offset of [visibleWidth("📄"), fileLabelColumn, cell]) {
+      f.send(f.report("down", offset, 1) + f.report("up", offset, 1));
+      await Promise.resolve();
+      if (offset !== cell) expect(copyToClipboard).not.toHaveBeenCalled();
+    }
+    expect(f.openUrl).toHaveBeenCalledExactlyOnceWith(pathToFileURL(join(fixtureRoot, "Release Notes.md")).href);
+    expect(f.nativeCopy).not.toHaveBeenCalled();
+    expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(destination);
+  },
+);
+
+test.for([true, false])(
+  "keeps a real drag from the icon native (copy on select: %s)",
+  async (copyOnSelect, { onTestFinished }) => {
+    const f = await nativeFixture(onTestFinished, { copyOnSelect });
+    const end = fileLabelColumn + 1;
+    f.send(f.report("down") + f.report("drag", 1));
+    f.send(f.report("drag", end) + f.report("up", end));
+    await Promise.resolve();
+    expect(f.tui.hasActiveSelection()).toBe(true);
+    if (!copyOnSelect) {
+      expect(f.nativeCopy).not.toHaveBeenCalled();
+      await f.tui.copyActiveSelectionToClipboard();
+    }
+    expect(f.nativeCopy).toHaveBeenCalledExactlyOnceWith("📄\u00a0No");
+    expect(copyToClipboard).not.toHaveBeenCalled();
+    expect(f.openUrl).not.toHaveBeenCalled();
+  },
+);
+
+test.for(["label", "other icon", "other icon and back"])(
+  "cannot revive a file click after moving to the %s",
+  async (where, { onTestFinished }) => {
+    const f = await nativeFixture(onTestFinished, { source: `${fileLink} ${fileLink}` });
+    const other = where === "label" ? fileLabelColumn : f.icons[1].x - f.icons[0].x;
+    f.send(f.report("down") + f.report("drag", other));
+    f.send(f.report("up", where === "other icon" ? other : 0));
+    await Promise.resolve();
+    expect(copyToClipboard).not.toHaveBeenCalled();
+    expect(f.emit).not.toHaveBeenCalled();
+    if (where === "other icon") expect(f.nativeCopy).toHaveBeenCalledExactlyOnceWith("📄\u00a0Notes 📄");
+  },
+);
+
+test("leaves unmarked file glyphs to native selection", async ({ onTestFinished }) => {
+  const f = await nativeFixture(onTestFinished, { source: `📄 ${fileLink}` });
+  f.send(f.report("down") + f.report("up", 1));
+  await Promise.resolve();
+  expect(f.nativeCopy).toHaveBeenCalledExactlyOnceWith("📄");
+  expect(copyToClipboard).not.toHaveBeenCalled();
+});
+
+test("moves from a visible hover preview to a cross-cell file click", async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.mocked(readExcerpt).mockResolvedValueOnce({ filename: "Release Notes.md", text: "Second", clipped: false });
+  const f = await nativeFixture(onTestFinished);
+  f.send(f.report("move", fileLabelColumn));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(f.tui.hasOverlay()).toBe(true);
+  f.send(f.report("move") + f.report("down") + f.report("up", 1));
+  await Promise.resolve();
+  expect(f.tui.hasOverlay()).toBe(false);
+  expect(f.nativeCopy).not.toHaveBeenCalled();
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(destination);
+});
+
+test.for(["wheel", "scroll", "resize", "session", "renderer", "overlay", "replacement", "new input"])(
+  "abandons a file action on %s",
+  async (reason, { onTestFinished }) => {
+    const f = await nativeFixture(onTestFinished, { source: Array(20).fill(fileLink).join("\n\n") });
+    f.send(f.report("down"));
+    if (reason === "wheel") f.send(f.report("wheel"));
+    if (reason === "scroll") {
+      f.tui.scrollBy(2);
+      f.tui.renderNow();
+      expect(f.tui.viewportTop).toBe(2);
+    }
+    if (reason === "resize") Object.defineProperty(f.tui.terminal, "columns", { value: 39 });
+    if (reason === "session") await f.startWidget();
+    if (reason === "renderer") {
+      const replacement = new TuiAltScreen(f.tui.terminal);
+      Object.defineProperty(f.tui, "valueOf", { value: () => replacement });
+    }
+    f.send(f.report("up"));
+    if (reason === "overlay") f.tui.showOverlay({ render: () => ["Other"], invalidate() {} });
+    if (reason === "replacement") {
+      f.markdown.setText("[Other](./other.md)");
+      f.tui.renderNow();
+    }
+    if (reason === "new input") f.send(f.report("down", fileLabelColumn));
+    await Promise.resolve();
+    expect(copyToClipboard).not.toHaveBeenCalled();
+    expect(f.emit).not.toHaveBeenCalled();
+  },
+);
+
+test("does not dismiss another overlay or click the file behind it", async ({ onTestFinished }) => {
+  const f = await nativeFixture(onTestFinished);
+  const other = f.tui.showOverlay({ render: () => ["Other"], invalidate() {} });
+  f.send(f.report("down") + f.report("up"));
+  await Promise.resolve();
+  expect(other.isFocused()).toBe(true);
+  expect(f.emit).not.toHaveBeenCalled();
+  expect(copyToClipboard).not.toHaveBeenCalled();
+  other.hide();
+});
+
+test("opens one viewer menu for a cross-cell click with trailing motion", async ({ onTestFinished }) => {
+  const f = await nativeFixture(onTestFinished);
+  const open = vi.fn();
+  f.emit.mockImplementation((_channel, data) => (data as { offer(viewer: () => void): void }).offer(open));
+  f.send(f.report("down") + f.report("drag", 1) + f.report("up", 1) + f.report("move", fileLabelColumn));
+  await Promise.resolve();
+  expect(f.emit).toHaveBeenCalledExactlyOnceWith(
+    "files:viewer-offer:v1",
+    expect.objectContaining({ href: destination }),
+  );
+  expect(f.overlays).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  expect(f.nativeCopy).not.toHaveBeenCalled();
+  expect(copyToClipboard).not.toHaveBeenCalled();
+});
+
+test("reports a rejected file write once without flashing success", async ({ onTestFinished }) => {
+  const f = await nativeFixture(onTestFinished);
+  vi.mocked(copyToClipboard).mockRejectedValueOnce(new Error("unavailable"));
+  f.send(f.report("down") + f.report("up"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(destination);
+  expect(f.notify).toHaveBeenCalledExactlyOnceWith("Could not copy the file path.", "error");
+  expect(f.flash).not.toHaveBeenCalled();
+  expect(f.nativeCopy).not.toHaveBeenCalled();
 });
 
 test("marks tables and quotes alongside code and path buttons after session replacement", async ({
@@ -566,7 +743,7 @@ test("cancels path copying on drag, a changed target, or session replacement", a
   const [line] = session.draw("[Note](./old.md)");
   const col = 0;
   mouse(col, 0, "press");
-  mouse(col + 1, 0, "drag");
+  mouse(col + fileLabelColumn, 0, "drag");
   mouse(col, 0, "release");
   mouse(col, 0, "press");
   session.draw("[Note](./new.md)");

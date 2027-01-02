@@ -29,10 +29,18 @@ const MARKER = new RegExp(
   String.raw`${MARKER_OPEN.replace("]", "\\]")}([a-f0-9]{64})-(\d+)-([cbr])-(\d+)-(\d+);\x07${RESET_FG.replace("[", "\\[")}`,
 );
 const SGR = "\x1b[<";
-const PRIMARY = /^(0|3);(\d+);(\d+)([Mm])$/;
+const PRIMARY = /^(0|3|32);(\d+);(\d+)([Mm])$/;
 const POINTER_MOTION = /^35;\d+;\d+M$/;
 
 type CopyKind = "code" | "path";
+
+interface Gesture {
+  id: string;
+  renderer: object;
+  file: boolean;
+  released: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 function fullscreen(tui: TUI): TuiAltScreen | undefined {
   const viewport = tui as TuiAltScreen;
@@ -109,15 +117,11 @@ export function createTranscriptCopy(
   let generation = 0;
   let disposed = false;
   let writing = false;
-  let pressed: string | undefined;
-  let gesture = 0;
-  let pending: ReturnType<typeof setTimeout> | undefined;
+  let gesture: Gesture | undefined;
 
   function clearGesture(): void {
-    gesture++;
-    pressed = undefined;
-    clearTimeout(pending);
-    pending = undefined;
+    clearTimeout(gesture?.timer);
+    gesture = undefined;
   }
 
   function dismissMenu() {
@@ -254,23 +258,25 @@ export function createTranscriptCopy(
     )
       return;
     const line = viewport.getScreenLines()[y] ?? "";
-    const location = `${x}:${y}:${viewport.terminal.columns}:${viewport.terminal.rows}:${viewport.viewportTop}`;
+    const location = `${y}:${viewport.terminal.columns}:${viewport.terminal.rows}:${viewport.viewportTop}`;
     for (const match of line.matchAll(PATH_MARKER)) {
       const path = paths.get(match[1]);
       if (!path) continue;
       const before = line.slice(0, match.index);
       const end = visibleWidth(before);
       const start = end - visibleWidth(path.icon);
-      if (x >= start && x < end && stripTerminalSequences(before).endsWith(path.icon))
-        return {
-          text: path.href,
-          icon: path.icon,
-          col: start,
-          viewport,
-          id: `path:${match[1]}:${start}:${location}`,
-          kind: "path" as const,
-          delayed: false,
-        };
+      if (x < start || x >= end || !stripTerminalSequences(before).endsWith(path.icon)) continue;
+      const file = path.icon === "📄";
+      const column = file ? start : `${start}:${x}`;
+      return {
+        text: path.href,
+        file,
+        col: start,
+        viewport,
+        id: `path:${match[1]}:${column}:${location}`,
+        kind: "path" as const,
+        delayed: false,
+      };
     }
     if (mode === "off") return;
     const match = MARKER.exec(line);
@@ -282,10 +288,20 @@ export function createTranscriptCopy(
     return {
       text,
       viewport,
-      id: `code:${match[1]}:${match[2]}:${location}`,
+      file: false as const,
+      id: `code:${match[1]}:${match[2]}:${x}:${location}`,
       kind: "code" as const,
       delayed: mode === "click",
     };
+  }
+
+  function beginFilePress(x: number, y: number, dismissPreview: () => void) {
+    const hit = target(x, y, true);
+    if (!hit?.file) return;
+    if (hit.viewport.hasOverlay()) dismissPreview();
+    if (hit.viewport.hasOverlay()) return;
+    const renderer = tui.valueOf();
+    return (col: number, row: number) => tui.valueOf() === renderer && target(col, row)?.id === hit.id;
   }
 
   async function copy(text: string, kind: CopyKind): Promise<void> {
@@ -315,55 +331,63 @@ export function createTranscriptCopy(
       menu.observe(mouse);
       return;
     }
-    if (pending !== undefined && POINTER_MOTION.test(mouse)) return;
+    if (gesture?.released && (gesture.file || gesture.timer) && POINTER_MOTION.test(mouse)) return;
     const report = PRIMARY.exec(mouse);
-    if (!report || (report[1] === "3" && report[4] !== "m")) {
+    const drag = report?.[1] === "32";
+    if (!report || (report[1] === "3" && report[4] !== "m") || (drag && (!gesture?.file || report[4] !== "M"))) {
       clearGesture();
       return;
     }
     const x = Number(report[2]) - 1;
     const y = Number(report[3]) - 1;
     const current = target(x, y);
-    if (report[4] === "M") {
+    if (!drag && report[4] === "M") {
       clearGesture();
-      pressed = current?.id;
+      if (current) {
+        gesture = {
+          id: current.id,
+          renderer: tui.valueOf(),
+          file: current.file,
+          released: false,
+        };
+      }
       return;
     }
-    const original = pressed;
-    clearGesture();
-    if (!current || original !== current.id) return;
+    const original = gesture;
+    if (!original || original.released || original.id !== current?.id || original.renderer !== tui.valueOf()) {
+      clearGesture();
+      return;
+    }
+    if (drag) return;
+    original.released = true;
     const activate = () => {
-      pending = undefined;
+      if (gesture !== original) return;
+      gesture = undefined;
+      if (disposed || tui.valueOf() !== original.renderer) return;
       const fresh = target(x, y);
-      if (disposed || !fresh || fresh.id !== original || fresh.viewport.hasActiveSelection()) return;
-      const open = fresh.kind === "path" && fresh.icon === "📄" && getViewer?.(fresh.text);
+      if (!fresh || fresh.id !== original.id || fresh.viewport.hasActiveSelection()) return;
+      const open = fresh.file && getViewer?.(fresh.text);
       if (!open) return void copy(fresh.text, fresh.kind);
-      const renderer = fresh.viewport.valueOf();
       menu = showFileActionMenu(fresh.viewport, theme, {
         col: fresh.col,
         row: y,
         copy: () => void copy(fresh.text, "path"),
         open,
-        isCurrent: () => !disposed && tui.valueOf() === renderer && target(x, y, true)?.id === original,
+        isCurrent: () => !disposed && tui.valueOf() === original.renderer && target(x, y, true)?.id === original.id,
         onClose: () => {
           menu = undefined;
         },
       });
     };
-    if (!current.delayed) {
-      const action = gesture;
-      queueMicrotask(() => {
-        if (gesture === action) activate();
-      });
-    } else {
-      pending = setTimeout(activate, COPY_DELAY);
-    }
+    if (current.delayed) original.timer = setTimeout(activate, COPY_DELAY);
+    else queueMicrotask(activate);
   }
 
   return {
     setMode,
     setButtonPosition,
     renderPathButton,
+    beginFilePress,
     transform,
     observe,
     clearGesture,
