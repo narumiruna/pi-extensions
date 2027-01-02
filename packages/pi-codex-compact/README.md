@@ -91,6 +91,8 @@ Turn on **Async compaction** in `/codex-compact` → **Settings**, or use this J
 
 With Pi's automatic compaction enabled, preparation can start at [65% of the full context window](./docs/settings.md#async-compaction). Routing does not change: `auto` selects Remote V2 for `openai-codex-responses`. For `openai-responses`, select `remote-v2` explicitly on a compatible backend. Azure and custom API labels are not eligible for background requests.
 
+On the built-in ChatGPT Codex route, compressed tool images can now use a separate, short-lived WebSocket for background preparation. Ordinary work keeps its own connection. If the extension cannot verify [the adapter and image handling](./docs/architecture.md#background-preparation), Pi can still wait for foreground compaction. A socket failure can cost an extra request.
+
 If tree navigation cancels an unclaimed job, the next eligible turn can start a new request on the selected branch. **Both requests can consume quota.** Navigation itself does not start a request.
 
 At its threshold, Pi waits before sending the next model request. A pending job keeps its original deadline. If the job finished before the threshold, the final account check gets its own [request timeout](./docs/settings.md#timeouts). Foreground compaction can still take additional time.

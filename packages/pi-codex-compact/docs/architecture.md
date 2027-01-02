@@ -53,9 +53,17 @@ sequenceDiagram
 
 **Branch changes.** A `session_tree` event cancels the old job. If Pi had not claimed the pending or ready job, the next eligible `turn_end` can prepare a fresh snapshot. This also applies when navigation preserves the old snapshot boundary and the request identity and prior checkpoint have not changed. Late completions cannot replace the new job. Appending messages after a failure, timeout, claim or veto does not grant a retry. Navigation can incur a second charge even if the first result was ready.
 
-**Tool images.** On the built-in ChatGPT Codex Remote V2 route, a matching model's compression flag and a tool image in the projected history require WebSocket. Skip background authentication and preparation in this case. Only the foreground request may use that socket. A user image alone does not require it. Recheck the projected history after a context edit, which can remove the tool image.
+**Tool images.** On ChatGPT Codex Remote V2, a matching model's image compression flag and a projected tool image require WebSocket. A user image alone does not. A context edit can remove the tool image, so recheck after edits.
 
-**Adoption budget.** Measure the UTF-8 JSON bytes of the array containing replacement history, system prompt, active tools and messages after the snapshot. Require `ceil(bytes / 4) < contextWindow - reserveTokens`. This is an estimate, not a provider token count. For the built-in OpenAI and Codex Responses adapters, omit only the top-level `toolResult.details` from the estimate. Keep signatures, tool arguments, images and message content. Use the full estimate for registered overrides or unknown adapters. This does not change stored messages, fingerprints, replay or the other adoption checks.
+For background preparation of these images, require the standard ChatGPT endpoint, an image-capable model and the built-in Codex stream. An API-key-only registration, such as the Pi Accounts bridge, still uses that stream. Skip preparation if the runtime lacks WebSocket, the registry cannot verify the adapter, or a replacement provider or injected HTTP transport is in use.
+
+Use a one-request socket without a stream session ID. This prevents the job from borrowing the work socket or switching later work to HTTP after a failure. Preserve the ordinary `prompt_cache_key` in the payload, not the connection headers. Stop the SDK from resending the snapshot on a connection-limit or missing-continuation error, even when it retries independently of `maxRetries`. Refuse an automatic retry over HTTP before transmission. A failed job can still lead to a billable foreground request at Pi's threshold.
+
+**Adoption budget.** Measure the UTF-8 JSON bytes of the replacement history, system prompt, active tools and messages after the snapshot as one array. Require `ceil(bytes / 4) + imageTokens < contextWindow - reserveTokens`. This is an estimate, not a provider token count.
+
+- For built-in OpenAI and Codex Responses adapters without registered overrides, omit top-level `toolResult.details` from the estimate.
+- For the verified Codex stream above, including the API-key bridge, use Pi's `estimateTokens()` for later PNG, JPEG, WebP and GIF tool images. Exclude only their base64 data from the byte count. Keep the full byte count for user images, unknown formats and unverified streams.
+- Count signatures, tool arguments, text and image metadata. Do not change stored messages, fingerprints, request bytes, replay or size limits.
 
 If Pi reaches the threshold first, the original job timer covers the wait and the final account check. If the job finishes first, it clears that timer. Claiming the ready job starts a new timer for the account check. Either job timeout discards the proposal and permits foreground compaction. Cancelling the Pi operation instead stops the wait without starting fallback.
 
@@ -123,7 +131,7 @@ Use an entitled account and a disposable session with synthetic content. Do not 
 
 ### Remote V2 and prompt caching
 
-For Remote V2, reuse the ordinary request's prefix and Pi session ID to improve the chance of a cache hit. After compaction or a checkpoint projection repair, use the first ordinary request with the new prefix as the baseline. Inspect cache usage separately. Matching request prefixes do not prove a cache hit.
+For Codex Remote V2, reuse the ordinary request's prefix and prompt cache key to improve the chance of a cache hit. After compaction or a checkpoint projection repair, use the first ordinary request with the new prefix as the baseline. Inspect cache usage separately. Matching request prefixes do not prove a cache hit.
 
 - **Prompt order:** Do not prepend a second system prompt or move later tool or prompt updates to the front. Both changes break the prefix. For request-only prompt changes during threshold compaction, load the `context_with_system` prompt extension first.
 - **Saved instructions:** Pi or a legacy `context` hook may already have folded later updates into the leading prompt. Avoid duplicating named sections. Preserving saved instructions takes priority over prefix reuse.
@@ -137,6 +145,6 @@ Read [the decision code](./settings.md#async-decisions) on the compaction entry,
 The delayed stream in `test/async-runtime.test.ts` demonstrates overlap with ordinary work. It does not measure hosted latency or savings. To compare hosted runs:
 
 1. Get the account owner's approval to send synthetic data and consume quota. Use an isolated account with Remote V2 access.
-2. Run the comparison with async compaction off and on. Keep the model, conversation and tool load identical.
+2. Run the comparison with async compaction off and on. Keep the model, conversation and tool load identical. For the image case, use an image-capable ChatGPT Codex model with compression enabled. Return a synthetic screenshot from a tool before the async threshold, then another one while preparation runs. Confirm ordinary work continues.
 3. Check that messages and tool results added after the [snapshot](#background-preparation) replay exactly once and in order, including after reload.
-4. Compare total usage and the time from Pi's threshold to checkpoint commit. Local totals can be incomplete after cancellation, session changes or process exit, or when the provider omits usage.
+4. Compare the decision, cache reads, total usage and the time from Pi's threshold to checkpoint commit. A ready job should not send a second compaction request. Local totals can be incomplete after cancellation, session changes or process exit, or when the provider omits usage.

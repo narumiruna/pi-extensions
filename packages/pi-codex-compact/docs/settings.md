@@ -87,6 +87,8 @@ Enable background requests only if you accept [sending history early and paying 
 - **Async threshold:** Choose a percentage of the **full** context window, before subtracting Pi's reserve. Leave time before Pi's own threshold. Use JSON for a value outside the menu presets.
 - **Async root only:** Limit background costs with `pi-subagents`. Without `PI_SUBAGENT_DEPTH` from the launcher, the extension cannot distinguish a subagent from the main agent. A normal session fork is not a subagent.
 
+No extra setting is needed for [compressed Codex tool images](./architecture.md#background-preparation). When eligible, preparation opens a separate WebSocket. If the socket fails, the job does not resend the images over HTTP. Pi can still make a separate foreground request at its threshold.
+
 This example sets the threshold to 75% and excludes detected subagents without changing the default protocol:
 
 ```json
@@ -108,11 +110,11 @@ With async enabled, look for `details.asyncDecision` on the session's committed 
 | `ready` | Pi used a background result that was ready at the threshold. |
 | `waited` | Pi waited for a pending background result and used it. |
 | `foreground_tree` | Tree navigation cancelled an unclaimed job. Further navigation before a replacement starts keeps this reason. |
-| `foreground_image` | Compressed Codex tool images blocked preparation and still required WebSocket at the threshold. |
+| `foreground_image` | Compressed tool images required WebSocket, but the extension could not start an isolated job and still selected WebSocket at the threshold. |
 | `foreground_budget` | The [estimated context](./architecture.md#background-preparation) did not fit below Pi's reserve boundary. |
 | `foreground_pairing` | The snapshot or later messages had an unsuccessful assistant turn or incomplete tool exchange. |
 | `foreground_invalid` | The request identity, branch, route or replay checks failed. |
-| `foreground_failed` | Preparation or a required check failed or timed out. |
+| `foreground_failed` | Preparation (including a background WebSocket attempt) or a required check failed or timed out. |
 | `foreground_no_job` | No usable job or more specific reason was available. |
 
 ## Relationship to Codex configuration

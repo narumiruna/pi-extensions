@@ -633,7 +633,7 @@ async function skippedImageJob() {
   return { ...f, imageId, turn };
 }
 
-test("only the foreground threshold uses the compressed image socket", async () => {
+test("an unverified adapter uses the compressed image socket only at the foreground threshold", async () => {
   const f = await skippedImageJob();
   const result = (await f.compact()) as { compaction: { details: { asyncDecision: string } } };
   assert.equal(result.compaction.details.asyncDecision, "foreground_image");

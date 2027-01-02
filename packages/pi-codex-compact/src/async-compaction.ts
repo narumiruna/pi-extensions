@@ -5,6 +5,7 @@ import {
   DEFAULT_COMPACTION_SETTINGS,
   type ExtensionAPI,
   type ExtensionContext,
+  estimateTokens,
   type SessionBeforeCompactEvent,
   type SessionBeforeCompactResult,
   type SessionEntry,
@@ -23,6 +24,7 @@ import { waitForCompaction } from "./compaction-ownership.js";
 import {
   activeTools,
   type CodexRequestState,
+  isChatGPTCodex,
   projectedCurrentMessages,
   requestCheckpoint,
   requiresImageSocket,
@@ -54,6 +56,7 @@ interface Job {
   prefix: string;
   identity: string;
   provider: Provider;
+  imageSocket: boolean;
   head?: string;
   ready?: boolean;
   claimed?: boolean;
@@ -120,6 +123,31 @@ function paired(messages: readonly AgentMessage[]): boolean {
   return !pending.size;
 }
 
+function supportsCodexImages(ctx: ExtensionContext, model: Model<Api>, provider: Provider): boolean {
+  if (
+    !isChatGPTCodex(model) ||
+    !model.input?.includes("image") ||
+    provider.id !== model.provider ||
+    provider.baseUrl !== model.baseUrl
+  )
+    return false;
+  try {
+    const registry = ctx.modelRegistry;
+    if (registry.getRegisteredNativeProvider(provider.id)) return false;
+    const config = registry.getRegisteredProviderConfig(provider.id);
+    if (!registry.getRegisteredProviderIds().includes(provider.id))
+      return !config && provider.chatApis?.includes(model.api) === true;
+    return (
+      !!config &&
+      Object.keys(config).length === 1 &&
+      Object.hasOwn(config, "apiKey") &&
+      typeof config.apiKey === "string"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function budgetMessages(ctx: ExtensionContext, model: Model<Api>, provider: Provider, suffix: AgentMessage[]) {
   try {
     if (
@@ -140,6 +168,28 @@ function budgetMessages(ctx: ExtensionContext, model: Model<Api>, provider: Prov
     const { details: _, ...visible } = message;
     return visible;
   });
+}
+
+function imageBudget(messages: AgentMessage[]) {
+  let tokens = 0;
+  const estimate = messages.map((message) => {
+    if (message.role !== "toolResult") return message;
+    const content = message.content.map((part) => {
+      if (
+        part.type !== "image" ||
+        typeof part.mimeType !== "string" ||
+        !/^image\/(png|jpeg|webp|gif)$/.test(part.mimeType) ||
+        typeof part.data !== "string" ||
+        part.data.length % 4 !== 0 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(part.data)
+      )
+        return part;
+      tokens += estimateTokens({ ...message, content: [part] });
+      return { ...part, data: "" };
+    });
+    return { ...message, content };
+  });
+  return { estimate, tokens };
 }
 
 function matchesPrefix(job: Job, branch: SessionEntry[]): boolean {
@@ -214,6 +264,7 @@ export class AsyncCompaction {
       ctx.sessionManager.getSessionId() === this.owner.sessionId &&
       !!ctx.model &&
       ctx.modelRegistry.getProvider(ctx.model.provider) === job.provider &&
+      (!job.imageSocket || supportsCodexImages(ctx, ctx.model, job.provider)) &&
       this.identity(ctx) === job.identity &&
       (!this.owner.projectedHead?.layout || this.owner.projectedHead.text === job.head) &&
       matchesPrefix(job, entries)
@@ -286,7 +337,11 @@ export class AsyncCompaction {
       return;
     }
     const snapshot = { generation, snapshotLeafId, length: entries.length };
-    if (requiresImageSocket(model, route, owner.compressedImageModel, current.messages)) {
+    const imageSocket = requiresImageSocket(model, route, owner.compressedImageModel, current.messages);
+    if (
+      imageSocket &&
+      (this.fetch || typeof globalThis.WebSocket !== "function" || !supportsCodexImages(ctx, model, provider))
+    ) {
       this.blockedImage = snapshot;
       this.miss = "foreground_image";
       return;
@@ -345,7 +400,7 @@ export class AsyncCompaction {
         stillCurrent,
         attempt: {},
         fetch: this.fetch,
-        background: { onUsage, acceptsEndpoint: (url) => acceptsEndpoint(model, url) },
+        background: { imageSocket, onUsage, acceptsEndpoint: (url) => acceptsEndpoint(model, url) },
       });
       return replacementHistory;
     };
@@ -359,6 +414,7 @@ export class AsyncCompaction {
       prefix: digest(entries),
       length: entries.length,
       provider,
+      imageSocket,
       head: state.projectedHead?.text,
       result: untilAborted(Promise.resolve().then(prepare), signal).then((result) => {
         if (!job.claimed) clearTimeout(timer);
@@ -416,7 +472,10 @@ export class AsyncCompaction {
       if (!cut) return "foreground_invalid";
       const suffix = event.branchEntries.slice(job.length).flatMap(sessionEntryToContextMessages);
       if (!paired(suffix)) return "foreground_pairing";
-      const estimate = budgetMessages(ctx, model, job.provider, suffix);
+      const messages = budgetMessages(ctx, model, job.provider, suffix);
+      const { estimate, tokens } = supportsCodexImages(ctx, model, job.provider)
+        ? imageBudget(messages)
+        : { estimate: messages, tokens: 0 };
       const size = Buffer.byteLength(
         JSON.stringify([replacementHistory, ctx.getSystemPrompt(), activeTools(this.pi), estimate]),
       );
@@ -424,7 +483,7 @@ export class AsyncCompaction {
       if (
         !Number.isSafeInteger(reserveTokens) ||
         reserveTokens < 0 ||
-        Math.ceil(size / 4) >= model.contextWindow - reserveTokens
+        Math.ceil(size / 4) + tokens >= model.contextWindow - reserveTokens
       )
         return "foreground_budget";
       const details = createCheckpointDetails({
