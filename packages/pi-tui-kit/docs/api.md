@@ -16,6 +16,7 @@
 - [Standard screens](#-standard-screens)
 - [Runtime and mode behavior](#-runtime-and-mode-behavior)
 - [Floating frame](#floating-frame)
+- [Temporary fullscreen layouts](#temporary-fullscreen-layouts)
 - [Fullscreen terminal handoff](#fullscreen-terminal-handoff)
 - [Ownership boundary](#-ownership-boundary)
 - [Testing entrypoint](#-supported-testing-entrypoint)
@@ -1279,6 +1280,27 @@ Use a fresh Pi process after rebuilding Kit. In a disposable agent directory, en
 | Both F6 | One press makes at most one transfer. Close the selected window and check that F6 still reaches the other. |
 
 With identical bindings, listener order can determine which window wins. There is no shared most-recent-window registry across Kit instances. Use different keys for deterministic routing. The bundled runtime test covers both orders with a simulated terminal. On a physical terminal, also click the exposed editor, type with an IME, submit, and verify both windows retain their state. Physical input is not established by the automated checks. Follow [coordinated releases](../../../docs/coordinated-releases.md) for Kit-first publication after explicit approval.
+
+### Temporary fullscreen layouts
+
+Use `mountFullscreenLayout()` from `@narumitw/pi-tui-kit/fullscreen-layout` to keep Pi's current fullscreen renderer. Unlike `createFullscreenHandoff()`, this operation does not drain input, stop the terminal, or start a second renderer.
+
+```ts
+import type { Component, ViewportTUI } from "@earendil-works/pi-tui";
+import { mountFullscreenLayout } from "@narumitw/pi-tui-kit/fullscreen-layout";
+
+function showPane(tui: ViewportTUI, original: Component, layout: Component, readRoot: () => unknown) {
+  const mounted = mountFullscreenLayout(tui, { original, layout, readRoot });
+  if (!mounted) return;
+  return () => mounted.restore();
+}
+```
+
+- The extension validates the original root, creates a distinct layout, and supplies a synchronous `readRoot` that returns the current root by identity. Pi 1.12.0 has a public setter but no public getter. Kit does not read private Pi fields.
+- A stale original, a layout already in use, or a rejected replacement returns `undefined`. If the setter throws after installing the layout, Kit attempts rollback and rethrows. If rollback also throws, the `AggregateError` contains both errors.
+- Use `isCurrent()` to guard interactions such as a divider drag. It checks the renderer's children and current root. Call `restore()` on disposal **even if the layout is covered**. It returns the restored component, or `undefined` if it did not restore a root. Repeated calls do nothing. A replacement renderer or unrelated root is never overwritten.
+
+BTW and Plan Mode share this lifecycle. Separate Kit copies in the same JavaScript realm use a versioned weak map to track nested mounts. If the Plan pane closes under BTW, BTW skips the retired pane on return. Extensions still own pane visibility, dimensions, focus, search, selection, and input policy.
 
 ### Fullscreen terminal handoff
 

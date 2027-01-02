@@ -66,6 +66,10 @@
       "types": "./dist/fullscreen-handoff.d.ts",
       "import": "./dist/fullscreen-handoff.js"
     },
+    "./fullscreen-layout": {
+      "types": "./dist/fullscreen-layout.d.ts",
+      "import": "./dist/fullscreen-layout.js"
+    },
     "./interaction-hints": {
       "types": "./dist/interaction-hints.d.ts",
       "import": "./dist/interaction-hints.js"

@@ -95,7 +95,8 @@ npm run benchmark:tui-kit-runtime -- --runs 5
 
 ## 📚 API guide
 
-The opt-in [`createFullscreenHandoff()` resource](./docs/fullscreen-handoff.md) shares physical terminal lifecycle, not input or domain state.
+Use [`mountFullscreenLayout()`](./docs/api.md#temporary-fullscreen-layouts) to replace a layout on the current fullscreen renderer and restore it on close.
+Use [`createFullscreenHandoff()`](./docs/fullscreen-handoff.md) only to transfer the terminal to a separate renderer.
 
 Start with the [complete menu example](./docs/api.md#-complete-menu-example), then see the [API reference](./docs/api.md) for screen contracts, [mode differences](./docs/api.md#-runtime-and-mode-behavior), and [testing](./docs/api.md#-supported-testing-entrypoint).
 For design examples, see [responsive lists](./docs/responsive-lists-uiux.md) and [editor status presentation](./docs/editor-status-presentation.md).

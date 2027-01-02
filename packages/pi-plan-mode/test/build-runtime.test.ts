@@ -31,6 +31,7 @@ const { packageRoot, loadBuilder } = registerRuntimeBuilderContract({
   forbiddenEagerExternals: ["@narumitw/pi-tui-kit"],
   allowedEagerExternals: [
     "@narumitw/pi-tui-kit/editor-status-widget",
+    "@narumitw/pi-tui-kit/fullscreen-layout",
     "@narumitw/pi-tui-kit/input-guard",
     "@narumitw/pi-tui-kit/key-overlap",
     "@narumitw/pi-tui-kit/key-syntax",

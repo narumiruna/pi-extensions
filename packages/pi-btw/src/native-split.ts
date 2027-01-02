@@ -6,7 +6,9 @@ import {
   type TUI,
   TuiAltScreen,
   type TuiInputListener,
+  VStack,
 } from "@earendil-works/pi-tui";
+import { type MountedFullscreenLayout, mountFullscreenLayout } from "@narumitw/pi-tui-kit/fullscreen-layout";
 import { manualCopyListener, setViewportTarget } from "./fullscreen-renderer.js";
 import { clearBtwBindings } from "./keybindings.js";
 import { BtwPasteGuard } from "./paste-guard.js";
@@ -56,7 +58,9 @@ export function nativeSplitFor(parent: TUI, editor: Component | null): NativeSpl
 
 export class NativeSplit {
   readonly copyPasteGuard = new BtwPasteGuard();
-  private root?: Component;
+  private readonly betweenPages: VStack;
+  private session?: MountedFullscreenLayout;
+  private page?: MountedFullscreenLayout;
   private paneListener?: TuiInputListener;
   private originalCopyOnSelect?: boolean;
   private selectorFocus?: Component;
@@ -68,7 +72,9 @@ export class NativeSplit {
     readonly mainScrollView: ScrollView,
     private readonly listeners: Set<TuiInputListener>,
     private readonly overlays: { component: Component; preFocus: Component | null }[],
-  ) {}
+  ) {
+    this.betweenPages = new VStack([{ component: mainLayout, basis: 0, grow: 1 }]);
+  }
 
   get mainTarget(): Component | null {
     const current = this.editorSlot.children[0];
@@ -91,13 +97,14 @@ export class NativeSplit {
       ? undefined
       : manualCopyListener(this.tui, keys, this.copyPasteGuard, () => this.hasFocusedOverlay());
     const dispatch: TuiInputListener = (data) => {
-      if (this.root && Reflect.get(this.tui, "layoutRoot") !== this.root) return undefined;
+      if (!(this.page ?? this.session)?.isCurrent()) return undefined;
       const result = cancel(data);
       if (result) return result;
       if (!this.paneListener && !this.hasFocusedOverlay()) return { consume: true };
       return copy?.(data) ?? this.paneListener?.(data);
     };
     this.originalCopyOnSelect = this.tui.getCopyOnSelect();
+    this.session = this.mountLayout(this.mainLayout, this.betweenPages);
     this.tui.setCopyOnSelect(copyOnSelect);
     const existing = [...this.listeners];
     const remove = this.tui.addInputListener(dispatch);
@@ -109,25 +116,39 @@ export class NativeSplit {
   }
 
   setViewportTarget(target: ScrollView | undefined): void {
-    if (this.root && Reflect.get(this.tui, "layoutRoot") === this.root) setViewportTarget(this.tui, target);
+    if (this.page?.isCurrent()) setViewportTarget(this.tui, target);
+  }
+
+  private mountLayout(original: Component, layout: Component): MountedFullscreenLayout {
+    const mounted = mountFullscreenLayout(this.tui, {
+      original,
+      layout,
+      readRoot: () => Reflect.get(this.tui, "layoutRoot"),
+    });
+    if (!mounted) throw new Error("Pi replaced the main layout");
+    return mounted;
   }
 
   mount(root: Component, onInput: TuiInputListener): void {
-    if (Reflect.get(this.tui, "layoutRoot") !== this.mainLayout) throw new Error("Pi replaced the main layout");
-    this.root = root;
+    if (!this.session?.isCurrent()) throw new Error("Pi replaced the main layout");
+    this.page = this.mountLayout(this.betweenPages, root);
     this.paneListener = onInput;
-    this.tui.setLayoutRoot(root);
   }
 
   unmount(side: Component | undefined, mainInput: Component): void {
     this.paneListener = undefined;
-    if (!this.root || Reflect.get(this.tui, "layoutRoot") !== this.root) return;
-    this.root = undefined;
+    const mounted = this.page;
+    this.page = undefined;
+    if (!mounted) return;
+    if (!mounted.isCurrent()) {
+      mounted.restore();
+      return;
+    }
     try {
       if (Reflect.get(this.tui, "activeSearch")) Reflect.apply(Reflect.get(this.tui, "closeSearch"), this.tui, []);
       this.tui.resetTextSelection();
     } finally {
-      this.tui.setLayoutRoot(this.mainLayout);
+      mounted.restore();
       const target = this.mainTarget;
       for (const entry of this.overlays) {
         if (entry.preFocus === side || entry.preFocus === mainInput) entry.preFocus = target;
@@ -140,9 +161,13 @@ export class NativeSplit {
   restore(mainInput: Component, redraw: boolean): void {
     clearBtwBindings(this.tui);
     if (this.originalCopyOnSelect === undefined) return;
-    this.tui.setCopyOnSelect(this.originalCopyOnSelect);
-    if (Reflect.get(this.tui, "layoutRoot") !== this.mainLayout) return;
-    if (this.tui.getFocusedComponent() === mainInput) this.tui.setFocus(this.mainTarget);
-    if (redraw) this.tui.renderNow();
+    try {
+      this.tui.setCopyOnSelect(this.originalCopyOnSelect);
+    } finally {
+      if (this.session?.restore()) {
+        if (this.tui.getFocusedComponent() === mainInput) this.tui.setFocus(this.mainTarget);
+        if (redraw) this.tui.renderNow();
+      }
+    }
   }
 }

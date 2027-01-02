@@ -1,6 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { Component, TUI } from "@earendil-works/pi-tui";
+import type { Component, TUI, ViewportTUI } from "@earendil-works/pi-tui";
 import * as tuiCore from "@earendil-works/pi-tui";
+import { type MountedFullscreenLayout, mountFullscreenLayout } from "@narumitw/pi-tui-kit/fullscreen-layout";
 
 const MIN_COLUMNS = 80;
 const MIN_ROWS = 12;
@@ -27,7 +28,12 @@ function canShowPane({ width, height }: Viewport) {
   return width >= MIN_COLUMNS && height >= MIN_ROWS;
 }
 
-function nativeFullscreenRoot(tui: TUI, rendererChildren: readonly Component[]) {
+interface PlanLayoutTarget {
+  root: Component;
+  viewport: ViewportTUI;
+}
+
+export function getPlanLayoutTarget(tui: TUI, rendererChildren: readonly Component[]): PlanLayoutTarget | undefined {
   if (
     tui.mode !== "fullscreen" ||
     tui.children !== rendererChildren ||
@@ -36,64 +42,55 @@ function nativeFullscreenRoot(tui: TUI, rendererChildren: readonly Component[]) 
     !tuiCore.isViewportTUI(tui)
   )
     return;
-  const root: unknown = Reflect.get(tui, "layoutRoot");
-  return isNativeFullscreenRoot(root, rendererChildren) ? { root, viewport: tui } : undefined;
+  try {
+    const root: unknown = Reflect.get(tui, "layoutRoot");
+    return isNativeFullscreenRoot(root, rendererChildren) ? { root, viewport: tui } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function canOpenFullscreenPlanLayout(tui: TUI): boolean {
   return (
-    canShowPane({ width: tui.terminal.columns, height: tui.terminal.rows }) &&
-    nativeFullscreenRoot(tui, tui.children) !== undefined
+    canShowPane({ width: tui.terminal.columns, height: tui.terminal.rows }) && !!getPlanLayoutTarget(tui, tui.children)
   );
 }
 
 export function mountFullscreenPlanLayout(
-  tui: TUI,
-  rendererChildren: readonly Component[],
+  { root: original, viewport }: PlanLayoutTarget,
   side: PlanPaneSide,
   pane: SplitPane,
   theme: Theme,
   widthRatio: number,
   onResize: (ratio: number) => void,
 ): MountedPlanLayout | undefined {
-  const native = nativeFullscreenRoot(tui, rendererChildren);
-  if (!native) return;
-  const { root: original, viewport } = native;
-  const readRoot = (): unknown => Reflect.get(tui, "layoutRoot");
-  let active = true;
-  const ownsLayout = (): boolean =>
-    active && tui.mode === "fullscreen" && tui.children === rendererChildren && readRoot() === wrapper;
+  let mount: MountedFullscreenLayout | undefined;
   const { wrapper, setWidthRatio } = createPlanSplitLayout(
     original,
     pane,
     side,
-    tui,
+    viewport,
     theme,
-    ownsLayout,
+    () => mount,
     widthRatio,
     onResize,
   );
-  const restore = () => {
-    active = false;
-    if (tui.mode === "fullscreen" && readRoot() === wrapper) {
-      viewport.setLayoutRoot(original);
-    }
+  mount = mountFullscreenLayout(viewport, {
+    original,
+    layout: wrapper,
+    readRoot: () => Reflect.get(viewport, "layoutRoot"),
+  });
+  if (!mount) return;
+  return {
+    isVisible: () =>
+      !!mount?.isCurrent() && canShowPane({ width: viewport.terminal.columns, height: viewport.terminal.rows }),
+    setWidthRatio,
+    restore() {
+      const current = mount;
+      mount = undefined;
+      current?.restore();
+    },
   };
-  try {
-    viewport.setLayoutRoot(wrapper);
-    if (readRoot() === wrapper) {
-      return {
-        isVisible: () => ownsLayout() && canShowPane({ width: tui.terminal.columns, height: tui.terminal.rows }),
-        setWidthRatio,
-        restore,
-      };
-    }
-    active = false;
-    return;
-  } catch {
-    restore();
-    return;
-  }
 }
 
 function hasComponentChildren(value: unknown): value is Component & { children: Component[] } {
@@ -132,7 +129,7 @@ function createPlanSplitLayout(
   side: PlanPaneSide,
   tui: TUI,
   theme: Theme,
-  ownsLayout: () => boolean,
+  getMount: () => MountedFullscreenLayout | undefined,
   widthRatio: number,
   onResize: (ratio: number) => void,
 ) {
@@ -147,7 +144,7 @@ function createPlanSplitLayout(
     start.width === tui.terminal.columns &&
     start.height === tui.terminal.rows &&
     canShowPane(start) &&
-    ownsLayout();
+    getMount()?.isCurrent();
   const divider: Component = {
     render: (width) =>
       width < DIVIDER_COLUMNS ? [] : Array.from({ length: tui.terminal.rows }, () => theme.fg("borderMuted", "│")),
@@ -211,7 +208,7 @@ function createPlanSplitLayout(
           viewport = { width, height: rows };
           drag = undefined;
         }
-        return canShowPane(viewport);
+        return !!getMount() && canShowPane(viewport);
       };
       paneSlot.visible = (size) => {
         if (!updateViewport(size)) return false;
@@ -228,7 +225,7 @@ function createPlanSplitLayout(
       if (widthRatio === ratio) return;
       widthRatio = ratio;
       drag = undefined;
-      if (ownsLayout()) tui.requestRender();
+      if (getMount()?.isCurrent()) tui.requestRender();
     },
   };
 }
