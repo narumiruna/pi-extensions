@@ -4,7 +4,14 @@ import {
   type KeybindingsManager,
   type Theme,
 } from "@earendil-works/pi-coding-agent";
-import { type Component, type OverlayHandle, ScrollView, type TUI, truncateToWidth } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  type OverlayHandle,
+  ScrollView,
+  type TUI,
+  type TuiInputListener,
+  truncateToWidth,
+} from "@earendil-works/pi-tui";
 import type { createFullscreenHandoff, FullscreenHandoff } from "@narumitw/pi-tui-kit";
 import {
   type BtwFullscreenTui,
@@ -14,6 +21,7 @@ import {
 } from "./fullscreen-renderer.js";
 import {
   type BtwKeybindingOverrides,
+  type BtwShortcuts,
   getBtwShortcuts,
   resolveBtwShortcuts,
   setBtwHostInputBlockers,
@@ -21,6 +29,7 @@ import {
   setBtwShortcuts,
 } from "./keybindings.js";
 import type { BtwMainThreadUpdateSubscription } from "./main-thread-updates.js";
+import { type NativeSplit, nativeSplitFor } from "./native-split.js";
 import { BtwPasteGuard } from "./paste-guard.js";
 import type { BtwSplitLayout } from "./settings.js";
 import { editSplitPrompt } from "./split-external-editor.js";
@@ -153,6 +162,8 @@ export async function runBtwFullscreen<T>(
 
 class BtwFullscreenHost<T> implements Component {
   private fullscreen: BtwFullscreenTui | undefined;
+  private native?: NativeSplit;
+  private parentOverlay?: OverlayHandle;
   private readonly handoff: FullscreenHandoff<BtwFullscreenTui>;
   private cancelActiveCustom: (() => void) | undefined;
   private hardCancelActiveCustom: (() => void) | undefined;
@@ -189,9 +200,13 @@ class BtwFullscreenHost<T> implements Component {
     createHandoff: typeof createFullscreenHandoff,
   ) {
     const initialMainInput = getFocusedComponent(parent);
+    if (options.layout === "left-pane" || options.layout === "right-pane") {
+      this.native = nativeSplitFor(parent, initialMainInput);
+    }
     this.mainThreadInput = new BtwMainThreadInput(
       initialMainInput,
       () => {
+        if (this.native) return this.native.mainTarget;
         const target = getFocusedComponent(parent);
         return target === this ? initialMainInput : target;
       },
@@ -214,6 +229,7 @@ class BtwFullscreenHost<T> implements Component {
   }
 
   setParentOverlay(overlay: OverlayHandle): void {
+    this.parentOverlay = overlay;
     this.handoff.setOverlayHandle(overlay);
   }
 
@@ -235,7 +251,18 @@ class BtwFullscreenHost<T> implements Component {
     }
   }
 
-  private async enter() {
+  private async enter(): Promise<[BtwFullscreenTui | undefined, BtwShortcuts]> {
+    const resolveShortcuts = () =>
+      resolveBtwShortcuts(this.options.keybindings, this.keybindings, this.options.copyOnSelect ?? true);
+    if (this.native) {
+      await Promise.resolve();
+      if (this.disposed) throw new FullscreenUiDisposedError();
+      if (this.parentOverlay?.setHidden && this.parent.valueOf() === this.native.tui) {
+        this.parentOverlay.setHidden(true);
+        return [this.native.tui, resolveShortcuts()];
+      }
+      this.native = undefined;
+    }
     const hintTimer = setTimeout(() => {
       if (this.disposed || this.options.canRestoreParent?.() === false) return;
       this.showOpeningHint = true;
@@ -245,9 +272,7 @@ class BtwFullscreenHost<T> implements Component {
     try {
       return await Promise.all([
         this.handoff.enter(() => this.createTui(this.parent, this.theme, this.keybindings, this.options)),
-        Promise.resolve().then(() =>
-          resolveBtwShortcuts(this.options.keybindings, this.keybindings, this.options.copyOnSelect ?? true),
-        ),
+        Promise.resolve().then(resolveShortcuts),
       ]);
     } finally {
       clearTimeout(hintTimer);
@@ -289,12 +314,8 @@ class BtwFullscreenHost<T> implements Component {
         }
         previousWarnings = warnings;
       };
-      const addHardCancelListener =
-        this.fullscreen.addInputListenerBeforeAll?.bind(this.fullscreen) ??
-        this.fullscreen.addInputListenerBeforeViewport?.bind(this.fullscreen) ??
-        this.fullscreen.addInputListener.bind(this.fullscreen);
-      this.removeHardCancelListener = addHardCancelListener((data) => {
-        if (this.editorReturn) return { consume: true };
+      const hardCancel: TuiInputListener = (data) => {
+        if (this.editorReturn || this.disposed) return { consume: true };
         reportWarnings();
         if (this.exitPasteGuard.consume(data) || !shortcuts.matches(data, "exit")) return undefined;
         this.disposed = true;
@@ -305,7 +326,12 @@ class BtwFullscreenHost<T> implements Component {
           this.queueParentRestore();
         }
         return { consume: true };
-      });
+      };
+      this.removeHardCancelListener = this.native
+        ? this.native.listen(hardCancel, this.keybindings, this.options.copyOnSelect ?? true)
+        : (fullscreen.addInputListenerBeforeAll?.(hardCancel) ??
+          fullscreen.addInputListenerBeforeViewport?.(hardCancel) ??
+          fullscreen.addInputListener(hardCancel));
       const value = await this.runUntilCancelled();
       await this.waitForSidePaneWrites();
       outcome = { kind: "completed", value };
@@ -371,12 +397,18 @@ class BtwFullscreenHost<T> implements Component {
     const child = this.fullscreen;
     if (!child || this.editorReturn || this.parentRestorePromise) return;
     this.exitPasteGuard.clearPrefix();
-    child.copyPasteGuard?.clearPrefix();
+    (this.native?.copyPasteGuard ?? child.copyPasteGuard)?.clearPrefix();
     this.panePasteGuard?.clearPrefix();
     const live = () => !this.disposed && !this.parentRestorePromise && this.options.canRestoreParent?.() !== false;
-    this.editorReturn = editSplitPrompt(this.parent, child, live, () => {
-      if (child.terminal.columns >= MIN_BTW_SPLIT_COLUMNS && !child.hasFocusedOverlay?.()) dispatch();
-    })
+    this.editorReturn = editSplitPrompt(
+      this.parent,
+      child,
+      live,
+      () => {
+        if (child.terminal.columns >= MIN_BTW_SPLIT_COLUMNS && !this.hasFocusedOverlay(child)) dispatch();
+      },
+      this.native ? () => this.options.canRestoreParent?.() !== false : live,
+    )
       .catch((error: unknown) => {
         this.cleanupErrors.push(error);
         this.dispose();
@@ -386,9 +418,17 @@ class BtwFullscreenHost<T> implements Component {
       });
   }
 
+  private hasFocusedOverlay(tui: BtwFullscreenTui): boolean {
+    return this.native?.hasFocusedOverlay() ?? tui.hasFocusedOverlay?.() ?? false;
+  }
+
   private queueParentRestore(): void {
     if (this.parentRestorePromise) return;
-    const restore = () => this.handoff.restore();
+    const restore = async () => {
+      if (!this.native) return this.handoff.restore();
+      await Promise.resolve();
+      this.native.restore(this.mainThreadInput, this.options.canRestoreParent?.() !== false);
+    };
     const restoration = (this.editorReturn ? this.editorReturn.then(restore) : restore()).catch((error: unknown) => {
       this.cleanupErrors.push(error);
     });
@@ -399,7 +439,7 @@ class BtwFullscreenHost<T> implements Component {
   }
 
   private watchMainThreadUpdates(): void {
-    if ((this.options.layout ?? "fullscreen") === "fullscreen") return;
+    if (this.native || (this.options.layout ?? "fullscreen") === "fullscreen") return;
     this.removeMainThreadUpdateListener = this.options.subscribeMainThreadUpdates?.(() => {
       this.mainThreadInput.refreshTarget();
       if (this.mainThreadRefreshTimer || this.disposed || this.finished) return;
@@ -535,12 +575,13 @@ class BtwFullscreenHost<T> implements Component {
           cleanupErrors.push(error);
         }
         if (splitPane) {
-          fullscreen.mainThreadInput = undefined;
+          if (!this.native) fullscreen.mainThreadInput = undefined;
           this.panePasteGuard = undefined;
         }
         splitPane = undefined;
         try {
           if (overlay) overlay.hide();
+          else if (mounted && this.native) this.native.unmount(component, this.mainThreadInput);
           else if (mounted && layoutMounted) fullscreen.setLayoutRoot(undefined);
           else if (mounted && component) fullscreen.removeChild(component);
         } catch (error) {
@@ -548,7 +589,7 @@ class BtwFullscreenHost<T> implements Component {
         }
         if (overlay || mounted) {
           try {
-            if (!keepMain) fullscreen.setFocus(null);
+            if (!keepMain && !this.native) fullscreen.setFocus(null);
             fullscreen.requestRender();
           } catch (error) {
             cleanupErrors.push(error);
@@ -651,7 +692,7 @@ class BtwFullscreenHost<T> implements Component {
             overlay = fullscreen.showOverlay(component, overlayOptions);
             options.onHandle?.(overlay);
           } else {
-            fullscreen.clear();
+            if (!this.native) fullscreen.clear();
             mounted = true;
             if (workspaceLayout !== "fullscreen") {
               layoutMounted = true;
@@ -660,8 +701,8 @@ class BtwFullscreenHost<T> implements Component {
                 sideComponent: component,
                 sideLayout,
                 mainThread: this.parent,
-                mainLayout: getParentFullscreenLayout(this.parent),
-                mainScrollView: getParentFullscreenScrollView(this.parent),
+                mainLayout: this.native?.mainLayout ?? getParentFullscreenLayout(this.parent),
+                mainScrollView: this.native?.mainScrollView ?? getParentFullscreenScrollView(this.parent),
                 mainInput: this.mainThreadInput,
                 sideScrollView: isFullscreenLayoutComponent(component) ? component.getPrimaryScrollView?.() : undefined,
                 layout: workspaceLayout,
@@ -669,25 +710,34 @@ class BtwFullscreenHost<T> implements Component {
                 theme: this.theme,
                 terminalColumns: () => fullscreen.terminal.columns,
                 terminalRows: () => fullscreen.terminal.rows,
-                hasFocusedOverlay: () => fullscreen.hasFocusedOverlay?.() ?? false,
+                hasFocusedOverlay: () => this.hasFocusedOverlay(fullscreen),
                 setFocus: (target) => fullscreen.setFocus(target),
-                setViewportTarget: (target) => fullscreen.setViewportTarget?.(target),
+                setViewportTarget: (target) => {
+                  if (this.native) this.native.setViewportTarget(target);
+                  else fullscreen.setViewportTarget?.(target);
+                },
                 requestRender: () => fullscreen.requestRender(),
                 sidePaneRatio: this.sidePaneRatio,
                 ...(this.options.persistSidePaneRatio
                   ? { persistSidePaneRatio: (ratio: number) => this.persistSidePaneRatio(ratio) }
                   : {}),
               });
-              const addPaneFocusListener =
-                fullscreen.addInputListenerBeforeViewport?.bind(fullscreen) ??
-                fullscreen.addInputListener.bind(fullscreen);
-              removePaneFocusListener = addPaneFocusListener((data) => {
-                const consumed = splitPane?.handleTerminalInput(data);
-                return consumed ? { consume: true } : undefined;
-              });
+              const onInput: TuiInputListener = (data) => {
+                if (this.native) this.mainThreadInput.refreshTarget();
+                return splitPane?.handleTerminalInput(data, this.native?.tui.getFocusedComponent())
+                  ? { consume: true }
+                  : undefined;
+              };
               this.panePasteGuard = splitPane.pasteGuard;
-              fullscreen.mainThreadInput = this.mainThreadInput;
-              fullscreen.setLayoutRoot(splitPane.getFullscreenLayout());
+              if (this.native) {
+                this.mainThreadInput.refreshTarget();
+                this.native.mount(splitPane.getFullscreenLayout(), onInput);
+              } else {
+                removePaneFocusListener =
+                  fullscreen.addInputListenerBeforeViewport?.(onInput) ?? fullscreen.addInputListener(onInput);
+                fullscreen.mainThreadInput = this.mainThreadInput;
+                fullscreen.setLayoutRoot(splitPane.getFullscreenLayout());
+              }
             } else if (isFullscreenLayoutComponent(component)) {
               layoutMounted = true;
               fullscreen.setLayoutRoot(component.getFullscreenLayout());

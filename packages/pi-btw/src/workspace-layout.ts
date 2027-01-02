@@ -62,6 +62,10 @@ export class BtwMainThreadInput implements Component, Focusable {
     return this.target === component;
   }
 
+  get capturesViewportInput(): boolean {
+    return this.target?.capturesViewportInput ?? false;
+  }
+
   get wantsKeyRelease(): boolean {
     return this.target?.wantsKeyRelease ?? false;
   }
@@ -152,7 +156,7 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
   private sidePaneRatio: number;
   private persistedSidePaneRatio: number;
   private dividerDragStartRatio: number | undefined;
-  private focusGeneration = 0;
+  private pendingFocus?: () => void;
   private ratioSaveGeneration = 0;
   private confirmedRatioSaveGeneration = 0;
   private failedRatioSaveGenerationDuringDrag: number | undefined;
@@ -207,10 +211,18 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
     return this.layoutRoot;
   }
 
-  handleTerminalInput(data: string): boolean {
+  private get activeInput(): Component {
+    return this.activePane === "side" ? this.options.sideComponent : this.options.mainInput;
+  }
+
+  handleTerminalInput(data: string, nativeFocus?: Component | null): boolean {
     if (this.disposed) return false;
     const pasted = this.pasteGuard.consume(data);
     if (this.options.hasFocusedOverlay()) return false;
+    if (nativeFocus !== undefined) {
+      if (this.pendingFocus) this.pendingFocus();
+      else if (nativeFocus !== this.activeInput) this.options.setFocus(this.activeInput);
+    }
     const width = this.terminalColumns();
     if (width < MIN_BTW_SPLIT_COLUMNS && this.activePane !== "side") this.activatePane("side");
     if (pasted) {
@@ -219,7 +231,7 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
     }
     if (width < MIN_BTW_SPLIT_COLUMNS || isKeyRelease(data)) return false;
     if (this.options.shortcuts?.matches(data, "switchPane")) {
-      this.focusGeneration += 1;
+      this.pendingFocus = undefined;
       this.cancelDividerDrag();
       this.activatePane(this.activePane === "side" ? "main" : "side");
       return true;
@@ -263,7 +275,7 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.focusGeneration += 1;
+    this.pendingFocus = undefined;
     this.dividerDragStartRatio = undefined;
     this.failedRatioSaveGenerationDuringDrag = undefined;
     let error: unknown;
@@ -302,7 +314,7 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
     }
     if (event.type === "press" && event.button === "left") {
       if (this.terminalColumns() < MIN_BTW_SPLIT_COLUMNS) return undefined;
-      this.focusGeneration += 1;
+      this.pendingFocus = undefined;
       this.dividerDragStartRatio = this.sidePaneRatio;
       return { handled: true, capture: true, render: false };
     }
@@ -388,10 +400,13 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
   }
 
   private queuePaneFocus(pane: BtwActivePane): void {
-    const generation = ++this.focusGeneration;
-    queueMicrotask(() => {
-      if (generation === this.focusGeneration) this.activatePane(pane);
-    });
+    const apply = () => {
+      if (this.pendingFocus !== apply) return;
+      this.pendingFocus = undefined;
+      this.activatePane(pane);
+    };
+    this.pendingFocus = apply;
+    queueMicrotask(apply);
   }
 
   private terminalColumns(): number {
@@ -416,13 +431,12 @@ export class BtwSplitPane implements BtwFullscreenLayoutComponent {
     this.activePane = pane;
     this.updateFocusLabel();
     this.viewportRouter.activate(pane);
-    this.options.setFocus(pane === "side" ? this.options.sideComponent : this.options.mainInput);
+    this.options.setFocus(this.activeInput);
     this.options.requestRender();
   }
 
   private forwardPastedInput(data: string): void {
-    const target = this.activePane === "side" ? this.options.sideComponent : this.options.mainInput;
-    target.handleInput?.(data);
+    this.activeInput.handleInput?.(data);
     this.options.requestRender();
   }
 }

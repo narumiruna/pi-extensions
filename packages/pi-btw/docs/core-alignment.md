@@ -6,13 +6,25 @@ BTW keeps its side-thread policy separate from Pi's renderer and Kit's shared sc
 Local improvements do not remove the need for a public Pi workspace API.
 The upstream Pi contracts below are proposals, not available Pi APIs. No external issue, core change, or publication is implied.
 
+## Native fullscreen splits
+
+On compatible Pi fullscreen hosts, BTW hides its own command overlay, then uses `setLayoutRoot()` to put the live main layout beside the side thread. The renderer keeps its terminal, input stream, and last frame. Closing a split restores the original layout and viewport without clearing the screen or switching terminal modes. An explicit external edit still pauses the terminal.
+
+Pi 1.12.0 registers viewport input before extensions. A normal extension listener misses mouse presses and cannot reserve overlapping keys. BTW puts one scoped listener first, preserving the relative order of Pi's listeners. It routes cancellation, manual copy, and pane input before Pi handles navigation. On exit BTW removes its listener, closes split search, restores copy settings, and redirects any return focus from the retired pane to Main. Cleanup does not replace a newer layout.
+
+BTW finds the editor container among Pi's mounted children and follows its current dialog, selector, or editor. Pi can change focus when a dialog opens or closes. Before dispatching input, BTW restores focus to the selected pane unless an overlay owns input. A pending mouse press takes effect before a key in the same input batch.
+
+Regular Pi, the fullscreen-only BTW layout, and fullscreen hosts without an identifiable editor container or the required controls use the dedicated path below. BTW also uses that path if an overlay, search, or text selection already owns state. Both split paths still need a usable main layout and viewport in fullscreen Pi. Floating uses neither path.
+
+Run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py` after building Kit and BTW. For both native splits the PTY checks that entry and cancellation from search produce no terminal restart, alternate-screen switch, or screen clear. It waits for a complete full-width Main editor frame before sending the next character.
+
 ## Shared physical handoff extraction
 
 The Kit `createFullscreenHandoff()` resource shares only terminal entry, native drain, stop/start, owned-overlay hiding, and restoration. BTW retains its multi-screen context adapter, private split-pane layout integration, input priority, paste handling, selection/copy, root cancellation, main-thread updates, bring-to-main, and queued settings writes.
 
 The [retained shared matrix and verification record](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/docs/fullscreen-handoff.md) records two-consumer admission with Starship, lifecycle regressions, artifact and PTY smokes, dependency propagation, and exact-artifact release guards. Historical checks below do not replace the shared resource's evidence. The proposed Pi workspace-composition API remains necessary.
 
-Pi's official [TUI guidance](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/tui.md) advises against a second terminal renderer. BTW intentionally deviates: a second TUI instance exists, but only one renderer actively owns the shared terminal. Extracting the physical lifecycle into Kit does not make that deviation officially supported or remove private layout access from BTW.
+Pi's official [TUI guidance](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/tui.md) advises against a second terminal renderer. The dedicated path uses a second TUI instance, but only one renderer actively owns the shared terminal. Extracting the physical lifecycle into Kit does not make that deviation officially supported or remove private layout access from BTW.
 
 ### External editor in a split
 
@@ -24,18 +36,18 @@ The drain disables Kitty keyboard mode. Pi decodes the key again, so BTW restore
 
 Pi 1.12.0 stops the parent TUI synchronously and restarts it in an asynchronous `finally` block. The action exposes no completion promise. Pi's TUI reference wraps each method read in a new function. BTW calls `valueOf()` on that reference to install and remove temporary stop and start handlers on the same renderer. BTW suppresses the action's forced redraw only for fullscreen Pi, which would otherwise discard the borrowed viewport. Regular Pi must invalidate its cached rows before it resumes.
 
-Node's `AsyncLocalStorage` distinguishes the action from unrelated calls. If Pi consumes the key without stopping, BTW removes the interception immediately. Otherwise it waits for the matching restart, then resumes the live split. Closing the workspace retires it immediately but defers Kit restoration until the editor returns. Quit does not restart either renderer.
+Node's `AsyncLocalStorage` distinguishes the action from unrelated calls. If Pi consumes the key without stopping, BTW removes the interception immediately. Otherwise it waits for the matching restart, then resumes the live split. If BTW closes during editing, the native path resumes Pi with its original layout and the dedicated path defers Kit restoration until the editor returns. Quit does not restart either renderer.
 
 After building Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --external-editor` from the repository root. A local editor changes a draft in both pane placements and parent modes. The routes include a native editor click and an emulated Kitty Shift+Enter binding. The fixture checks a fresh split frame, the next typed character, one settled main submission, the preserved side draft, and restored parent input.
 
 ## Command and workspace lifetimes
 
-For split and fullscreen layouts, BTW loads the transcript views and prepares any required Mermaid renderer before Pi gives up the terminal.
-While Pi drains input, BTW resolves shortcuts and shows `Opening btw side thread…` only if the handoff takes at least 150 ms.
+For split and fullscreen layouts, BTW loads the transcript views and prepares any required Mermaid renderer before mounting the workspace.
+Only the dedicated path drains input on entry. During that drain BTW resolves shortcuts and shows `Opening btw side thread…` only if the handoff takes at least 150 ms.
 Each shortcut snapshot scans terminal inputs once per normalized key. A change in Kitty keyboard mode rebuilds the snapshot.
 
 After mounting and focusing the first non-overlay view, BTW calls `renderNow()` instead of waiting for Pi's scheduled redraw.
-Later views use normal render scheduling. Pi still switches terminal screens, so a brief flash is possible.
+Later views use normal render scheduling. The dedicated path still switches terminal screens, so a brief flash is possible.
 A split workspace releases Pi's command wait only after the first render succeeds.
 This lets Pi's idle loop consume main-pane submissions without closing BTW; the streaming path keeps Pi's normal steering behavior.
 The initial manager and fullscreen-only BTW layout remain modal: Pi waits for them to close.
@@ -237,9 +249,11 @@ The missing contract is composition with the host workspace, not a replacement r
 | Private host `layoutRoot` read | `fullscreen-ui.ts` obtains the native main layout for a split workspace. | A public live main-thread surface. |
 | Private host `currentLayout.primaryScrollView` read | `fullscreen-ui.ts` uses the viewport from Pi's actual layout pass instead of guessing from component children. | A public active-viewport capability. |
 | Private workspace `currentLayout.primaryScrollView` write | `fullscreen-renderer.ts` points native viewport actions and search at the active pane. | An owned public viewport-selection operation. |
+| Private host `inputListeners` order | `native-split.ts` runs the split listener before Pi consumes viewport keys and mouse events. | A public input-priority API. |
+| Private `activeSearch`, `closeSearch()`, and `overlayStack` | `native-split.ts` closes split search and updates overlay return focus without dismissing unrelated overlays. | A scoped search and focus lifecycle. |
 | Runtime mutation of readonly `ScrollView.primary` | `workspace-layout.ts` temporarily selects pane ownership and restores the original values; incompatible property descriptors are rejected. | A public pane viewport router. |
 | Main editor stop and restart order | `split-external-editor.ts` keeps Pi's pending restart from taking input away from the split or invalidating its parent viewport. | A public editor handoff that can pause and resume the current terminal owner. |
-| Shared terminal and second `TuiAltScreen` | `fullscreen-ui.ts` transfers input and rendering ownership for the temporary workspace. | A public scoped mount/restore operation with equivalent cancellation and input-drain guarantees. |
+| Shared terminal and second `TuiAltScreen` | Only the dedicated path transfers input and rendering ownership in `fullscreen-ui.ts`. | A public scoped mount/restore operation with equivalent cancellation and input-drain guarantees. |
 
 Split mounts reject missing or incompatible native parent layouts rather than attempting an unsafe partial composition.
 This is containment, not full F9 resolution or a cross-version guarantee.
