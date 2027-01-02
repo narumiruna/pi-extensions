@@ -1,5 +1,11 @@
 # @narumitw/pi-inline
 
+## 0.14.3
+
+### Patch Changes
+
+- [#2467](https://github.com/narumiruna/pi-extensions/pull/2467) [`35644ad`](https://github.com/narumiruna/pi-extensions/commit/35644ad5b12347623cb4f21dfa66df3c50cb1c57) Thanks [@narumiruna](https://github.com/narumiruna)! - Fix fullscreen file actions when the pointer moves within 📄 or immediately after release. Clicking across the two cells now copies the path or opens the file menu instead of selecting the icon.
+
 ## 0.14.2
 
 ### Patch Changes
