@@ -435,7 +435,7 @@ const fileLink = `[Notes](${destination})`;
 
 async function nativeFixture(
   onTestFinished: (cleanup: () => void) => void,
-  { source = `已完成修正計畫：${fileLink}`, width = 40, copyOnSelect = true } = {},
+  { source = `已完成修正計畫：${fileLink}`, width = 40, copyOnSelect = true, scroll = 0 } = {},
 ) {
   onTestFinished(stubRawInput());
   const input = new StdinBuffer();
@@ -474,6 +474,10 @@ async function nativeFixture(
   tui.start();
   onTestFinished(() => tui.stop());
   tui.renderNow(true);
+  if (scroll) {
+    tui.scrollBy(scroll);
+    tui.renderNow();
+  }
   const icons = tui.getScreenLines().flatMap((row, y) => {
     const text = stripTerminalSequences(row);
     return Array.from(text.matchAll(/📄/gu), ({ index }) => ({ x: visibleWidth(text.slice(0, index)), y }));
@@ -515,6 +519,34 @@ test.for([
   expect(f.overlays).not.toHaveBeenCalled();
   expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(destination);
   expect(f.flash).toHaveBeenCalledExactlyOnceWith("Copied!");
+});
+
+test.for([
+  { edge: "top", scroll: 2, row: 0 },
+  { edge: "bottom", scroll: 1, row: 9 },
+])("does not auto-scroll within a file icon at the $edge edge", async ({ scroll, row }, { onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const f = await nativeFixture(onTestFinished, { source: Array(20).fill(fileLink).join("\n\n"), scroll });
+  const icon = f.icons.findIndex(({ y }) => y === row);
+  f.send(f.report("down", 0, icon) + f.report("drag", 1, icon));
+  vi.advanceTimersByTime(60);
+  f.send(f.report("up", 1, icon));
+  await Promise.resolve();
+  expect(f.tui.viewportTop).toBe(scroll);
+  expect(f.nativeCopy).not.toHaveBeenCalled();
+  expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith(destination);
+});
+
+test("lets Pi auto-scroll when a drag leaves the file icon", async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const f = await nativeFixture(onTestFinished, { source: Array(20).fill(fileLink).join("\n\n"), scroll: 2 });
+  f.send(f.report("down") + f.report("drag", 1) + f.report("drag", fileLabelColumn));
+  vi.advanceTimersByTime(60);
+  f.send(f.report("up", fileLabelColumn));
+  await Promise.resolve();
+  expect(f.tui.viewportTop).toBe(1);
+  expect(f.nativeCopy).toHaveBeenCalledOnce();
+  expect(copyToClipboard).not.toHaveBeenCalled();
 });
 
 test.for([0, 1])(

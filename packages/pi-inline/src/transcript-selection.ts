@@ -209,8 +209,9 @@ export function createTranscriptSelection(
       } else if (filePress) {
         const continuation = event.release ? event.button === 0 || event.button === 3 : event.button === 32;
         const inside = continuation && host.selectionAnchor === filePress.point && filePress.contains(event.x, event.y);
+        if (inside && !event.release) return;
         if (inside) event = { ...event, x: filePress.x };
-        if (!inside || event.release) filePress = undefined;
+        filePress = undefined;
       }
       original.mouse(event);
       if (!primaryPress || disposed || tui.hasOverlay() || host.selectionGranularity !== "character") return;
