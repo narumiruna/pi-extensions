@@ -48,23 +48,29 @@ export async function editSplitPrompt(
   child: TUI,
   live: () => boolean,
   dispatch: () => void,
+  resume = live,
 ): Promise<void> {
   const kittyAtPress = isKittyProtocolActive();
   await Promise.resolve();
   if (!live()) return;
   await child.terminal.drainInput?.();
-  if (!live()) return;
+  if (!resume()) return;
   child.stop({ preserveScreen: true });
-  await dispatchEditor(parent, () => {
-    const drained = isKittyProtocolActive();
-    try {
-      setKittyProtocolActive(kittyAtPress);
-      dispatch();
-    } finally {
-      setKittyProtocolActive(drained);
+  try {
+    if (!live()) return;
+    await dispatchEditor(parent, () => {
+      const drained = isKittyProtocolActive();
+      try {
+        setKittyProtocolActive(kittyAtPress);
+        dispatch();
+      } finally {
+        setKittyProtocolActive(drained);
+      }
+    });
+  } finally {
+    if (resume()) {
+      child.start();
+      child.requestRender(true);
     }
-  });
-  if (!live()) return;
-  child.start();
-  child.requestRender(true);
+  }
 }

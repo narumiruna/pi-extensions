@@ -78,11 +78,7 @@ class BtwTuiAltScreen extends TuiAltScreen {
   }
 
   setViewportTarget(scrollView: ScrollView | undefined): void {
-    const layout: unknown = Reflect.get(this, "currentLayout");
-    if (layout === undefined) return;
-    if (typeof layout !== "object" || layout === null || !Reflect.set(layout, "primaryScrollView", scrollView)) {
-      throw new Error("Pi BTW cannot route this fullscreen layout; update Pi.");
-    }
+    setViewportTarget(this, scrollView);
   }
 
   override addInputListener(listener: TuiInputListener): () => void {
@@ -291,26 +287,44 @@ export function createBtwFullscreenTui(
     },
   });
   if (!copyOnSelect) {
-    const pasteGuard = new BtwPasteGuard();
-    fullscreen.copyPasteGuard = pasteGuard;
-    fullscreen.addInputListenerBeforeViewport((data) => {
-      if (
-        pasteGuard.consume(data) ||
-        fullscreen.hasFocusedOverlay() ||
-        isKeyRelease(data) ||
-        !keybindings.matches(data, "app.message.copy")
-      ) {
-        return undefined;
-      }
-      if (!fullscreen.hasActiveSelection()) {
-        fullscreen.flash("No selection to copy");
-        return { consume: true };
-      }
-      void fullscreen.copyActiveSelectionToClipboard().catch(() => fullscreen.flash("Copy failed"));
-      return { consume: true };
-    });
+    fullscreen.copyPasteGuard = new BtwPasteGuard();
+    fullscreen.addInputListenerBeforeViewport(
+      manualCopyListener(fullscreen, keybindings, fullscreen.copyPasteGuard, () => fullscreen.hasFocusedOverlay()),
+    );
   }
   return fullscreen;
+}
+
+export function setViewportTarget(tui: TUI, scrollView: ScrollView | undefined): void {
+  const layout: unknown = Reflect.get(tui, "currentLayout");
+  if (layout === undefined) return;
+  if (typeof layout !== "object" || layout === null || !Reflect.set(layout, "primaryScrollView", scrollView)) {
+    throw new Error("Pi BTW cannot route this fullscreen layout; update Pi.");
+  }
+}
+
+export function manualCopyListener(
+  fullscreen: TuiAltScreen,
+  keybindings: KeybindingsManager,
+  pasteGuard: BtwPasteGuard,
+  hasFocusedOverlay: () => boolean,
+): TuiInputListener {
+  return (data) => {
+    if (
+      pasteGuard.consume(data) ||
+      hasFocusedOverlay() ||
+      isKeyRelease(data) ||
+      !keybindings.matches(data, "app.message.copy")
+    ) {
+      return undefined;
+    }
+    if (!fullscreen.hasActiveSelection()) {
+      fullscreen.flash("No selection to copy");
+      return { consume: true };
+    }
+    void fullscreen.copyActiveSelectionToClipboard().catch(() => fullscreen.flash("Copy failed"));
+    return { consume: true };
+  };
 }
 
 export function openUrlInBrowser(target: string): void {

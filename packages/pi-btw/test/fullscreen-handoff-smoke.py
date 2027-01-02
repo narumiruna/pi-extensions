@@ -1,7 +1,9 @@
 """Run with uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py.
 
 Use the existing built package, a local provider, and an isolated Unix PTY.
-The default six-case handoff matrix always runs unchanged.
+The six default cases check dedicated handoff for regular Pi and fullscreen-only BTW.
+For fullscreen Pi splits, open/close no-reset means no restart, CSI ?1049h/l or CSI 2J.
+After Ctrl+C in search, wait for a completed frame with the full-width Main editor.
 Add --main-submission or --opened-while-streaming for more split-pane routes.
 Add --external-editor for a saved Main edit in both split layouts and Pi modes.
 Add --floating-switch for idle and gated main runs with floating BTW in both modes.
@@ -195,6 +197,7 @@ def smoke(mode, layout, extension, scenario="default", opening="direct"):
     kitty_binding = editing and mode == "regular" and layout == "left-pane"
     typeahead = editing and mode == "regular" and layout == "right-pane"
     floating = layout == "floating"
+    native_split = mode == "fullscreen" and layout in ("left-pane", "right-pane")
     mouse = floating and mode == "fullscreen"
     main = f"MAIN_PTY_ONLY_{work.name}" if scenario != "default" else None
     if editing:
@@ -256,6 +259,15 @@ fs.writeFileSync(file, "MAIN_EDITED");
             if 1 <= y <= HEIGHT:
                 screen[y - 1] = ANSI.sub("", match[2].decode(errors="replace")).rstrip()
         return screen
+
+    def native_main_frame():
+        # Require a fresh rule in a completed paint, not just a search dismissal.
+        border = "─" * WIDTH
+        if border not in text():
+            return False
+        screen = "\n".join(painted_rows())
+        return (f"{border}\n\n{border}" in screen and
+                not any(token in screen for token in ("│", "Shift+Enter", "btw-pty-row-", QUESTION, SIDE_DRAFT)))
 
     def check_regular_prompt():
         # Regular Pi repaints from home, then moves vertically from the last
@@ -376,6 +388,11 @@ fs.writeFileSync(file, "MAIN_EDITED");
         path = work / "terminal-start"
         return int(path.read_text() or "0") if path.exists() else 0
 
+    def check_no_reset(start, expected_starts, action):
+        assert starts() == expected_starts, f"{action} restarted the terminal"
+        for sequence in (b"\x1b[?1049h", b"\x1b[?1049l", b"\x1b[2J"):
+            assert output.find(sequence, start) == -1, f"{action} emitted {sequence!r}"
+
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", HEIGHT, WIDTH, 0, 0))
         child = subprocess.Popen(command, cwd=work, env=env, stdin=slave, stdout=slave,
@@ -385,11 +402,14 @@ fs.writeFileSync(file, "MAIN_EDITED");
         # Interaction timing starts after the child readiness handshake only.
         until(lambda: (work / "ready").exists(), "session readiness")
         deadline = time.monotonic() + 40
+        if native_split:
+            until(native_main_frame, "initial fullscreen Main editor")
         parent_starts = starts()
         if streaming:
             send(f"{seed}\r".encode())
             until(lambda: (work / "main-active").exists(), "gated main provider readiness")
             assert not completed("seed") and not record()["settled"], record()
+        open_mark = len(output)  # Include the manager and composer across their separate sends.
         if opening == "manager":
             send(b"/btw\r")
             until(lambda: "Start side thread" in text(), "BTW manager")
@@ -426,6 +446,9 @@ fs.writeFileSync(file, "MAIN_EDITED");
                   (not mouse or not painted_rows()[main_editor_row() - 1]), "native Main Ctrl+C clear")
             # The provider checks the exact next prompt: the discarded text must not reach it.
             assert starts() == parent_starts and not (work / "shutdown").exists(), "Main Ctrl+C left Pi"
+        elif native_split:
+            check_no_reset(open_mark, parent_starts, "Opening the native split")
+            assert any("│" in row and "BTW focus" in row for row in painted_rows()), "Missing native split"
         else:
             assert starts() >= 2, "No dedicated terminal start"
         if main:
@@ -523,7 +546,11 @@ fs.writeFileSync(file, "MAIN_EDITED");
             until(lambda: "Shift+Enter" in text(), "reopened nested search")
             before = starts()
             send(b"\x03")
-            until(lambda: starts() > before, "parent terminal start handshake")
+            if native_split:
+                until(native_main_frame, "clean full-width Main editor after nested Ctrl+C")
+                check_no_reset(mark, before, "Closing the native split")
+            else:
+                until(lambda: starts() > before, "parent terminal start handshake")
         # This write is separate from Ctrl+C and occurs only after restoration.
         send(b"RESTORED_PRINTABLE")
         until(lambda: "RESTORED_PRINTABLE" in text(), "first separate parent printable")
@@ -555,7 +582,11 @@ fs.writeFileSync(file, "MAIN_EDITED");
                 proofs.extend(["native-main-mouse-caret", "floating-transcript-click",
                                "retained-floating-position-and-content"])
         else:
-            proofs = ["answer", "PageUp", "wheel", "search-close", "nested-root-Ctrl+C", "parent-start"]
+            proofs = ["answer", "PageUp", "wheel", "search-close", "nested-root-Ctrl+C"]
+            if native_split:
+                proofs.extend(["native-split-open-no-reset", "native-split-close-no-reset", "full-width-main-editor"])
+            else:
+                proofs.append("parent-start")
         result = {"parent": mode, "layout": layout, "status": "passed", "provider_requests": len(kinds),
                   "proofs": proofs + ["separate-printable", "parent-command", "shutdown",
                                       "isolated-main-messages" if main else "zero-main-messages", "unchanged-settings"]}
@@ -610,7 +641,7 @@ if __name__ == "__main__":
     parser.add_argument("--opened-while-streaming", action="store_true",
                         help="Also open each split during a gated main run, steer, settle, and submit again")
     parser.add_argument("--external-editor", action="store_true",
-                        help="Also use the external editor in Main and submit while BTW stays open")
+                        help="Also edit Main externally, require one split restart, and submit while BTW stays open")
     parser.add_argument("--floating-switch", action="store_true",
                         help="Also switch floating focus, submit and steer Main, and retain the BTW draft")
     args = parser.parse_args()

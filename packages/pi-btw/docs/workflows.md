@@ -66,6 +66,7 @@ At constrained sizes, the active input cursor takes priority over queue previews
 The [appearance reference](./native-appearance.md) records native-default comparisons and limits.
 The default **Fullscreen** layout gives the side thread the complete workspace.
 **Side thread left** and **Side thread right** place it beside Pi's native, live main-thread rendering; terminals narrower than 80 columns show only the side thread.
+In compatible Pi fullscreen sessions, opening and closing either split keeps the terminal on the same screen. Regular Pi, an active overlay or text selection, or missing renderer controls can require a [terminal switch](./core-alignment.md#shared-physical-handoff-extraction).
 A single muted divider separates the panes. Click either pane to move keyboard focus, or press the pane-switch key if you configured one.
 `switchPane` is unbound by default; the footer shows a switch-key hint only when a configured key is usable. See [Keybindings](../README.md#keybindings).
 Nested overlays keep their input ownership and block background pane switching.
@@ -87,8 +88,8 @@ Drag the primary mouse button across the transcript to select text.
 Automatic selection copying requests Pi's host clipboard helper immediately and is enabled by default.
 With **Copy selection automatically** off, the selection stays highlighted and Pi's effective `app.message.copy` binding copies it.
 Manual copying requires Pi's fullscreen selection APIs; if unavailable, pi-btw restores the main TUI and asks you to update Pi or re-enable automatic copying.
-The view reports `No selection to copy`, `Copied!`, or a sanitized clipboard error for the request; actual clipboard access still depends on the operating system and terminal.
-Right-click clipboard paste is not installed because Pi has no public clipboard-read callback for this workspace.
+The view reports `No selection to copy`, `Copied!`, or a clipboard error. Clipboard access depends on the operating system and terminal.
+Splits on Pi's fullscreen renderer keep Pi's wheel and right-click paste behavior. The dedicated renderer does not support right-click paste.
 With BTW focused, Ctrl+C cancels the side flow even if `app.message.copy` also uses Ctrl+C.
 BTW forwards bracketed paste to the active editor without treating pasted key sequences as exit, copy, pane-switch, or window controls. The next key after the paste works normally, even if you click between the floating window and the main editor during the paste.
 

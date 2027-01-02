@@ -376,6 +376,12 @@ const bindingsByTui = new WeakMap<TUI, BtwShortcuts>();
 export function setBtwShortcuts(tui: TUI, shortcuts: BtwShortcuts): void {
   bindingsByTui.set(tui, shortcuts);
 }
+export function clearBtwBindings(tui: TUI): void {
+  hostInputBlockersByTui.delete(tui);
+  keybindingsByTui.delete(tui);
+  bindingsByTui.delete(tui);
+}
+
 export function getBtwShortcuts(tui: TUI, keybindings?: KeybindingsManager): BtwShortcuts {
   return bindingsByTui.get(tui) ?? resolveBtwShortcuts({}, getBtwKeybindings(tui, keybindings));
 }

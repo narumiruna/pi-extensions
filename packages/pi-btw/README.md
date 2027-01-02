@@ -108,8 +108,8 @@ Finish saving before editing `pi-btw.json` externally. Separate Pi processes and
 - The side model cannot run tools.
 - Main-conversation context is a limited text snapshot, not the complete session; see [context scope](./docs/workflows.md#choose-context-and-resume-threads).
 - Clipboard access depends on Pi's host helper, the operating system, and the terminal.
-- Pi has no public workspace-composition API. The split workspace uses private layout access and a second TUI, contrary to Pi's advice. Only one renderer owns the terminal at a time, without an official support guarantee. See the [core-alignment handoff](./docs/core-alignment.md) and [shared fullscreen handoff record](https://github.com/narumiruna/pi-extensions/blob/main/packages/pi-tui-kit/docs/fullscreen-handoff.md).
-- Pi does not expose all effective renderer options or a public clipboard-read callback. Do not expect private wheel overrides, right-click paste, or custom host editor and footer extensions. See the [appearance reference](./docs/native-appearance.md).
+- Pi has no public workspace-composition API. Left and right panes reuse Pi's fullscreen renderer when compatible. This requires private Pi APIs. Regular mode, incompatible hosts, and the fullscreen-only layout use a [dedicated renderer](./docs/core-alignment.md#shared-physical-handoff-extraction) and can flash during the terminal switch.
+- The dedicated renderer cannot inherit all wheel, clipboard, editor, or footer settings. See the [appearance reference](./docs/native-appearance.md).
 - Pi versions before 0.85 omit the clickable jump-to-latest control.
 
 ## 🔎 Keywords

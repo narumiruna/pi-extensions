@@ -700,7 +700,7 @@ function createInputHandoffHarness(
           const done = (value: Value) => {
             if (closed) return;
             closed = true;
-            parent.hideOverlay();
+            overlay.hide();
             component?.dispose?.();
             resolve(value);
           };
@@ -1135,6 +1135,26 @@ test("external editor cancellation waits for a pending drain without launching",
   }
 });
 
+test("closing a native split during the editor drain restores Main without opening the editor", async () => {
+  const h = await editorSplit("right-pane", true);
+  try {
+    h.terminal.deferDrain();
+    h.terminal.send(EXTERNAL);
+    await flushAsyncWork();
+    assert.equal(h.terminal.drainCallCount, 1);
+    h.close();
+    await flushAsyncWork();
+    h.terminal.resolveDrain();
+    await h.running;
+    assert.deepEqual(h.edits, []);
+    assert.deepEqual(h.terminal.lifecycle, ["start", "stop", "start"]);
+    h.terminal.send("main");
+    assert.equal(h.mainInput.text, "main");
+  } finally {
+    await h.cleanup();
+  }
+});
+
 test.each(["close", "quit"] as const)("external editor joins the native restart before %s", async (reason) => {
   const h = await editorSplit("right-pane", true);
   const { parent, terminal } = h;
@@ -1158,7 +1178,7 @@ test.each(["close", "quit"] as const)("external editor joins the native restart 
     else h.close();
     const outcome = h.running.catch((error: unknown) => error);
     await flushAsyncWork();
-    assert.equal(terminal.drainCallCount, 2);
+    assert.equal(terminal.drainCallCount, 1);
     assert.equal(terminal.lifecycle.length, count);
     assert.deepEqual(terminal.writes, []);
     await h.exit();
@@ -2245,14 +2265,263 @@ test("upstream cancellation closes a mounted composer and restores the parent", 
   assert.equal(harness.events.filter((event) => event === "parent.start").length, 1);
 });
 
+test.each(["left-pane", "right-pane"] as const)(
+  "%s uses one renderer and restores the live Pi layout",
+  async (layout) => {
+    const h = createInputHandoffHarness(createBtwTestKeybindings(), { fullscreenParent: true, editorText: "draft" });
+    const parent = h.parent as TuiAltScreen;
+    const root = Reflect.get(parent, "layoutRoot");
+    const children = [...parent.children];
+    const seen: string[] = [];
+    const remove = parent.addInputListener((data) => {
+      seen.push(data);
+    });
+    parent.setCopyOnSelect(true);
+    const side = new ScrollableSideInput();
+    let view: TUI | undefined;
+    let close!: () => void;
+    h.terminal.writes.length = 0;
+    const running = runBtwFullscreen(
+      h.ctx,
+      (ctx) =>
+        ctx.ui.custom<void>((tui, _theme, _keys, done) => {
+          view = tui;
+          close = done;
+          return side;
+        }),
+      { layout, copyOnSelect: false, keybindings: { switchPane: "f6" } },
+    );
+    try {
+      await flushAsyncWork();
+      assert.equal(view, parent);
+      assert.notEqual(Reflect.get(parent, "layoutRoot"), root);
+      assert.equal(parent.getCopyOnSelect(), false);
+      assert.equal(parent.hasOverlay(), false);
+      assert.deepEqual(parent.children, children);
+      h.terminal.send(SWITCH);
+      h.terminal.send("!");
+      assert.equal(h.mainInput.text, "draft!");
+      assert.deepEqual(seen, ["!"]);
+      close();
+      await running;
+      assert.equal(Reflect.get(parent, "layoutRoot"), root);
+      assert.equal(parent.getFocusedComponent(), h.mainInput);
+      assert.equal(parent.getCopyOnSelect(), true);
+      assert.deepEqual(h.terminal.lifecycle, ["start"]);
+      assert.equal(h.terminal.drainCallCount, 0);
+      for (const sequence of ["\x1b[?1049h", "\x1b[?1049l", "\x1b[2J"]) {
+        assert.ok(!h.terminal.writes.join("").includes(sequence));
+      }
+      const before = h.mainScrollView?.scrollTop;
+      assert.ok(before);
+      h.terminal.send("\x1b[5~");
+      assert.ok(h.mainScrollView && h.mainScrollView.scrollTop < before);
+      h.terminal.send(SWITCH);
+      assert.equal(seen.at(-1), SWITCH);
+    } finally {
+      remove();
+      close?.();
+      await running.catch(() => {});
+      parent.stop();
+    }
+  },
+);
+
+test("native split cancellation closes its search and preserves an unrelated overlay's focus", async () => {
+  const keys = createBtwTestKeybindings();
+  keys.setUserBindings({ "tui.altScreen.search": "ctrl+f" });
+  const previous = getKeybindings();
+  setKeybindings(keys);
+  const h = createInputHandoffHarness(keys, { fullscreenParent: true });
+  const overlay = new SideInput();
+  const running = runBtwFullscreen(
+    h.ctx,
+    (ctx) =>
+      ctx.ui.custom<void>((_tui, _theme, _keys, done) => {
+        const side = new ScrollableSideInput();
+        side.handleInput = () => done();
+        return side;
+      }),
+    { layout: "left-pane" },
+  );
+  try {
+    await flushAsyncWork();
+    h.terminal.send("\x06");
+    assert.equal(h.parent.hasOverlay(), true);
+    const other = h.parent.showOverlay(overlay);
+    h.terminal.send("\x03");
+    await running;
+    assert.deepEqual(h.terminal.lifecycle, ["start"]);
+    assert.deepEqual(h.terminal.outputDuringInput, []);
+    assert.equal(other.isFocused(), true);
+    h.terminal.send("overlay");
+    assert.deepEqual(overlay.inputs, ["overlay"]);
+    other.hide();
+    assert.equal(h.parent.hasOverlay(), false);
+    assert.equal(h.parent.getFocusedComponent(), h.mainInput);
+    h.terminal.send("restored");
+    assert.equal(h.mainInput.text, "restored");
+  } finally {
+    setKeybindings(previous);
+    h.outerComponent?.dispose?.();
+    await running.catch(() => {});
+    h.parent.stop();
+  }
+});
+
+test("native manual copy wins over page up only while the split owns input", async () => {
+  const h = createInputHandoffHarness(createBtwTestKeybindings("pageUp"), { fullscreenParent: true });
+  const parent = h.parent as TuiAltScreen;
+  const side = new ScrollableSideInput();
+  let close!: () => void;
+  const running = runBtwFullscreen(
+    h.ctx,
+    (ctx) =>
+      ctx.ui.custom<void>((_tui, _theme, _keys, done) => {
+        close = done;
+        return side;
+      }),
+    { layout: "right-pane", copyOnSelect: false },
+  );
+  try {
+    await flushAsyncWork();
+    const start = side.scrollView.scrollTop;
+    assert.ok(start > 0);
+    h.terminal.send("\x1b[5~");
+    parent.renderNow();
+    assert.equal(side.scrollView.scrollTop, start);
+    assert.match(parent.getScreenLines().join(""), /No selection to copy/);
+    close();
+    await running;
+    const before = parent.viewportTop;
+    h.terminal.send("\x1b[5~");
+    assert.ok(parent.viewportTop < before);
+  } finally {
+    close?.();
+    await running.catch(() => {});
+    parent.stop();
+  }
+});
+
+test("disposing a native split leaves a replacement layout and focus alone", async () => {
+  const h = createInputHandoffHarness(createBtwTestKeybindings(), { fullscreenParent: true });
+  const parent = h.parent as TuiAltScreen;
+  const controller = new AbortController();
+  const replacement = new MainInput();
+  const running = runBtwFullscreen(h.ctx, (ctx) => ctx.ui.custom(() => new SideInput()), {
+    layout: "left-pane",
+    signal: controller.signal,
+    canRestoreParent: () => !controller.signal.aborted,
+  });
+  try {
+    await flushAsyncWork();
+    assert.deepEqual(h.terminal.lifecycle, ["start"]);
+    parent.setLayoutRoot(replacement);
+    parent.setFocus(replacement);
+    controller.abort();
+    await assert.rejects(running, /disposed/);
+    assert.equal(Reflect.get(parent, "layoutRoot"), replacement);
+    assert.equal(parent.getFocusedComponent(), replacement);
+    h.terminal.send("new");
+    assert.equal(replacement.text, "new");
+    assert.deepEqual(h.terminal.lifecycle, ["start"]);
+  } finally {
+    controller.abort();
+    await running.catch(() => {});
+    parent.stop();
+  }
+});
+
+test("native split keeps trailing side input out of Main while the next page loads", async () => {
+  const h = createInputHandoffHarness(createBtwTestKeybindings(), { fullscreenParent: true });
+  const pending = Promise.withResolvers<void>();
+  const running = runBtwFullscreen(
+    h.ctx,
+    async (ctx) => {
+      await ctx.ui.custom<void>((_tui, _theme, _keys, done) => ({
+        render: () => ["side"],
+        invalidate() {},
+        handleInput: () => done(),
+      }));
+      await pending.promise;
+    },
+    { layout: "right-pane" },
+  );
+  try {
+    await flushAsyncWork();
+    h.terminal.send("\r");
+    h.terminal.send("side");
+    await flushAsyncWork();
+    h.terminal.send("more");
+    assert.equal(h.mainInput.text, "");
+    pending.resolve();
+    await running;
+    h.terminal.send("main");
+    assert.equal(h.mainInput.text, "main");
+  } finally {
+    pending.resolve();
+    await running.catch(() => {});
+    h.parent.stop();
+  }
+});
+
+test("native split restores Main after a first-frame failure and removes its input priority", async () => {
+  const h = createInputHandoffHarness(createBtwTestKeybindings(), { fullscreenParent: true });
+  const parent = h.parent as TuiAltScreen;
+  const root = Reflect.get(parent, "layoutRoot");
+  const events: string[] = [];
+  const removeFirst = parent.addInputListener((data) => {
+    events.push(`first:${data}`);
+  });
+  const removeLast = parent.addInputListener((data) => {
+    events.push(`last:${data}`);
+  });
+  const fail = new Error("side render failed");
+  let ready = false;
+  try {
+    await assert.rejects(
+      runBtwFullscreen(
+        h.ctx,
+        (ctx) =>
+          ctx.ui.custom(() => ({
+            render() {
+              throw fail;
+            },
+            invalidate() {},
+          })),
+        {
+          layout: "right-pane",
+          onSplitReady: () => {
+            ready = true;
+          },
+        },
+      ),
+      (error) => error === fail,
+    );
+    assert.equal(ready, false);
+    assert.deepEqual(h.terminal.lifecycle, ["start"]);
+    assert.equal(Reflect.get(parent, "layoutRoot"), root);
+    assert.equal(h.mainScrollView?.primary, true);
+    assert.equal(parent.getFocusedComponent(), h.mainInput);
+    h.terminal.send("\x03");
+    assert.deepEqual(events, ["first:\x03", "last:\x03"]);
+  } finally {
+    removeFirst();
+    removeLast();
+    parent.stop();
+  }
+});
+
 test.each(
   ([false, true] as const).flatMap((fullscreenParent) =>
     (["fullscreen", "left-pane", "right-pane"] as const).map((layout) => ({ fullscreenParent, layout })),
   ),
 )(
-  "entry drains before transferring a $layout workspace with fullscreen parent=$fullscreenParent",
+  "dedicated handoff drains before transferring a $layout workspace with fullscreen parent=$fullscreenParent",
   async ({ fullscreenParent, layout }) => {
     const harness = createInputHandoffHarness(createBtwTestKeybindings(), { fullscreenParent });
+    if (fullscreenParent && layout !== "fullscreen")
+      Object.defineProperty(harness.parent, "getCopyOnSelect", { value: undefined });
     harness.terminal.deferDrain();
     let closeSide: (() => void) | undefined;
     let running: Promise<string> | undefined;
