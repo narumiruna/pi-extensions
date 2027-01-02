@@ -55,8 +55,8 @@ export async function editSplitPrompt(
   if (!live()) return;
   await child.terminal.drainInput?.();
   if (!resume()) return;
-  child.stop({ preserveScreen: true });
   try {
+    child.stop({ preserveScreen: true });
     if (!live()) return;
     await dispatchEditor(parent, () => {
       const drained = isKittyProtocolActive();
