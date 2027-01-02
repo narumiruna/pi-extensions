@@ -1,5 +1,11 @@
 # @narumitw/pi-accounts
 
+## 0.55.2
+
+### Patch Changes
+
+- [#2461](https://github.com/narumiruna/pi-extensions/pull/2461) [`3c37005`](https://github.com/narumiruna/pi-extensions/commit/3c370058d1597e143a991e174b3ff8cd4699c447) Thanks [@chenwei791129](https://github.com/chenwei791129)! - Skip redundant permission changes when reading account files already set to 0600 so they remain readable in sandboxes that deny chmod.
+
 ## 0.55.1
 
 ### Patch Changes

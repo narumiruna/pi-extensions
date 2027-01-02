@@ -1,5 +1,11 @@
 # @narumitw/pi-codex-compact
 
+## 0.58.0
+
+### Minor Changes
+
+- [#2463](https://github.com/narumiruna/pi-extensions/pull/2463) [`3897daa`](https://github.com/narumiruna/pi-extensions/commit/3897daae7ab335684a9bc6a4629b7f6035449255) Thanks [@narumiruna](https://github.com/narumiruna)! - Prepare Remote V2 checkpoints over a separate WebSocket when async compaction is enabled and the built-in ChatGPT Codex model compresses tool images. Estimate later tool images as images instead of base64 text so they do not cause unnecessary foreground compaction. A failed or unused background request can still consume quota.
+
 ## 0.57.5
 
 ### Patch Changes
