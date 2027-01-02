@@ -5,6 +5,7 @@ import { sanitizeTerminalDocument } from "@narumitw/pi-tui-kit/terminal-document
 import type { FloatingAdjustment, FloatingPlanPane, FloatingReadingPosition } from "./floating-plan-pane.js";
 import {
   canOpenFullscreenPlanLayout,
+  getPlanLayoutTarget,
   type MountedPlanLayout,
   mountFullscreenPlanLayout,
   type PlanPaneSide,
@@ -364,7 +365,7 @@ class PlanPaneWidget implements Component {
   private observeRenderer() {
     if (this.disposed || this.hidden || !this.tui || this.tui.mode !== "fullscreen") return;
     const renderer = this.tui.children;
-    if (this.pending === renderer || this.attempted.has(renderer)) return;
+    if (this.pending === renderer || this.attempted.has(renderer) || !getPlanLayoutTarget(this.tui, renderer)) return;
     this.pending = renderer;
     queueMicrotask(() => {
       if (this.disposed || this.hidden || this.pending !== renderer) return;
@@ -375,12 +376,13 @@ class PlanPaneWidget implements Component {
   }
 
   private mount(renderer: readonly Component[]) {
-    this.attempted.add(renderer);
     this.unmount();
     try {
+      const target = getPlanLayoutTarget(this.tui, renderer);
+      if (!target) return;
+      this.attempted.add(renderer);
       this.layout = mountFullscreenPlanLayout(
-        this.tui,
-        renderer,
+        target,
         this.side,
         createSplitPane(this.scroll, this.body, this.theme),
         this.theme,

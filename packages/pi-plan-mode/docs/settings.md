@@ -59,6 +59,8 @@ When the plan overflows, a scrollbar appears on the right and a range such as `1
 
 The split pane needs a compatible Pi fullscreen layout at least 80 columns wide and 12 rows high. By default, the plan uses 45% of the width left after reserving one column for the divider. At 120 columns, the conversation gets 65 columns and the plan gets 54. The pane keeps at least 24 columns and the conversation at least 48. Drag the divider with the left mouse button and release it to save the new width without taking keyboard focus.
 
+The split pane uses Pi's existing renderer. If you request a Plan pane while a native BTW split is open, it waits for the main layout to return. If you remove the Plan pane while BTW is open, closing BTW does not bring the old plan back.
+
 Use the mouse wheel inside the pane to scroll the plan without scrolling the conversation. The range occupies a separate bottom row. Older Pi versions without the required layout controls retain the original split pane without the range.
 
 When Pi updates a draft, the split pane tries to keep the first visible paragraph in place. For repeated text it checks the Markdown headings and nearby paragraphs. For example, it distinguishes **First → Steps** from **Second → Steps**. If the document title changes, it can still follow the paragraph when the remaining heading path is unique in both drafts and the nearby text matches.

@@ -47,7 +47,7 @@ test.for(["floating-frame", "floating-focus"])("%s entry loads only native Pi TU
   assert.ok(imports.every((entry) => entry.external && entry.path === "@earendil-works/pi-tui"));
 });
 
-test.for(["fullscreen-handoff", "input-guard"])("%s entry has no eager runtime dependencies", async (entry) => {
+test.for(["fullscreen-handoff", "fullscreen-layout", "input-guard"])("%s has no runtime imports", async (entry) => {
   const result = await build({
     entryPoints: [path.join(packageRoot, `dist/${entry}.js`)],
     bundle: true,
@@ -124,6 +124,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   const floatingFocusSpecifier = "@narumitw/pi-tui-kit/floating-focus";
   const floatingFrameSpecifier = "@narumitw/pi-tui-kit/floating-frame";
   const fullscreenHandoffSpecifier = "@narumitw/pi-tui-kit/fullscreen-handoff";
+  const fullscreenLayoutSpecifier = "@narumitw/pi-tui-kit/fullscreen-layout";
   const interactionHintsSpecifier = "@narumitw/pi-tui-kit/interaction-hints";
   const liveChoiceSpecifier = "@narumitw/pi-tui-kit/live-choice";
   const multiSelectSpecifier = "@narumitw/pi-tui-kit/multi-select";
@@ -141,6 +142,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   const floatingFocus = await import(floatingFocusSpecifier);
   const floatingFrame = await import(floatingFrameSpecifier);
   const fullscreenHandoff = await import(fullscreenHandoffSpecifier);
+  const fullscreenLayout = await import(fullscreenLayoutSpecifier);
   const interactionHints = await import(interactionHintsSpecifier);
   const guardSpecifier = "@narumitw/pi-tui-kit/input-guard";
   const guard = await import(guardSpecifier);
@@ -186,6 +188,8 @@ test("built package entrypoints resolve their documented exports", async (t) => 
   assert.equal(typeof production.runCustomInteraction, "function");
   assert.equal(production.FloatingFrame, floatingFrame.FloatingFrame);
   assert.equal(production.createFullscreenHandoff, fullscreenHandoff.createFullscreenHandoff);
+  assert.equal(production.mountFullscreenLayout, fullscreenLayout.mountFullscreenLayout);
+  assert.equal(typeof fullscreenLayout.mountFullscreenLayout, "function");
   for (const helper of ["FullscreenTerminal", "createFullscreenHarness", "fullscreenMounted"]) {
     assert.equal(helper in production, false);
   }
@@ -215,6 +219,7 @@ test("built package entrypoints resolve their documented exports", async (t) => 
     "matchFloatingAdjustment",
   ]);
   assert.deepEqual(Object.keys(fullscreenHandoff), ["createFullscreenHandoff"]);
+  assert.deepEqual(Object.keys(fullscreenLayout), ["mountFullscreenLayout"]);
   assert.deepEqual(Object.keys(interactionHints), ["formatInteractionHints"]);
   assert.deepEqual(Object.keys(liveChoice), ["runLiveChoice"]);
   assert.deepEqual(Object.keys(multiSelect), ["runMultiSelect"]);
@@ -254,6 +259,11 @@ test("built package entrypoints resolve their documented exports", async (t) => 
       `if (step) floating[step.kind](step.dx, step.dy);\n` +
       `import { createFullscreenHandoff, type FullscreenHandoff, type FullscreenHandoffOptions } from "@narumitw/pi-tui-kit/fullscreen-handoff";\n` +
       `declare const parent: import("@earendil-works/pi-tui").TUI;\n` +
+      `import { mountFullscreenLayout, type FullscreenLayoutOptions, type MountedFullscreenLayout } from "@narumitw/pi-tui-kit/fullscreen-layout";\n` +
+      `declare const alt: import("@earendil-works/pi-tui").ViewportTUI;\n` +
+      `declare const layoutOptions: FullscreenLayoutOptions;\n` +
+      `const mounted: MountedFullscreenLayout | undefined = mountFullscreenLayout(alt, layoutOptions);\n` +
+      `mounted?.isCurrent(); mounted?.restore();\n` +
       `import { createFloatingFocus, isMountedComponent, type FloatingFocusOptions } from "@narumitw/pi-tui-kit/floating-focus";\n` +
       `import { createPasteGuard } from "@narumitw/pi-tui-kit/input-guard";\n` +
       `const guard: (data: string) => "input" | "prefix" | "paste" = createPasteGuard();\n` +

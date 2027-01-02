@@ -702,6 +702,21 @@ test("incompatible and replaced roots are not overwritten during attachment or c
   }
 });
 
+test("a layout change before the queued mount defers the plan until Main returns", async () => {
+  const f = setup();
+  try {
+    const pending = f.set("right", "# Pending plan");
+    f.terminal.fullscreen.setLayoutRoot(new Text("Other layout", 0, 0));
+    assert.match((await pending).join("\n"), /Other layout/u);
+    f.terminal.fullscreen.setLayoutRoot(f.root);
+    f.frame();
+    await Promise.resolve();
+    assert.match(f.frame().join("\n"), /Pending plan/u);
+  } finally {
+    f.stop();
+  }
+});
+
 test("failed attachment restores the original layout and is not retried every frame", async () => {
   const f = setup();
   try {

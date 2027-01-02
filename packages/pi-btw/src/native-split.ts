@@ -6,6 +6,7 @@ import {
   TuiAltScreen,
   type TuiInputListener,
 } from "@earendil-works/pi-tui";
+import { type MountedFullscreenLayout, mountFullscreenLayout } from "@narumitw/pi-tui-kit/fullscreen-layout";
 import { manualCopyListener, setViewportTarget } from "./fullscreen-renderer.js";
 import { clearBtwBindings } from "./keybindings.js";
 import { BtwPasteGuard } from "./paste-guard.js";
@@ -50,14 +51,14 @@ export function nativeSplitFor(parent: TUI, editor: Component | null): NativeSpl
 
 export class NativeSplit {
   readonly copyPasteGuard = new BtwPasteGuard();
-  private root?: Component;
+  private mounted?: MountedFullscreenLayout;
   private paneListener?: TuiInputListener;
   private originalCopyOnSelect?: boolean;
 
   constructor(
     readonly tui: TuiAltScreen,
     readonly editor: Component,
-    readonly mainLayout: Component,
+    public mainLayout: Component,
     readonly mainScrollView: ScrollView,
     private readonly listeners: Set<TuiInputListener>,
     private readonly overlays: { component: Component; preFocus: Component | null }[],
@@ -90,25 +91,34 @@ export class NativeSplit {
   }
 
   setViewportTarget(target: ScrollView | undefined): void {
-    if (this.root && Reflect.get(this.tui, "layoutRoot") === this.root) setViewportTarget(this.tui, target);
+    if (this.mounted?.isCurrent()) setViewportTarget(this.tui, target);
   }
 
   mount(root: Component, onInput: TuiInputListener): void {
-    if (Reflect.get(this.tui, "layoutRoot") !== this.mainLayout) throw new Error("Pi replaced the main layout");
-    this.root = root;
+    this.mounted = mountFullscreenLayout(this.tui, {
+      original: this.mainLayout,
+      layout: root,
+      readRoot: () => Reflect.get(this.tui, "layoutRoot"),
+    });
+    if (!this.mounted) throw new Error("Pi replaced the main layout");
     this.paneListener = onInput;
-    this.tui.setLayoutRoot(root);
   }
 
   unmount(side: Component | undefined, mainInput: Component): void {
     this.paneListener = undefined;
-    if (!this.root || Reflect.get(this.tui, "layoutRoot") !== this.root) return;
-    this.root = undefined;
+    const mounted = this.mounted;
+    this.mounted = undefined;
+    if (!mounted) return;
+    if (!mounted.isCurrent()) {
+      mounted.restore();
+      return;
+    }
     try {
       if (Reflect.get(this.tui, "activeSearch")) Reflect.apply(Reflect.get(this.tui, "closeSearch"), this.tui, []);
       this.tui.resetTextSelection();
     } finally {
-      this.tui.setLayoutRoot(this.mainLayout);
+      const restored = mounted.restore();
+      if (restored) this.mainLayout = restored;
       for (const entry of this.overlays) {
         if (entry.preFocus === side || entry.preFocus === mainInput) entry.preFocus = this.editor;
       }

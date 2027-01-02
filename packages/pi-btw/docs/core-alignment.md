@@ -8,7 +8,7 @@ The upstream Pi contracts below are proposals, not available Pi APIs. No externa
 
 ## Native fullscreen splits
 
-On compatible Pi fullscreen hosts, BTW hides its own command overlay, then uses `setLayoutRoot()` to put the live main layout beside the side thread. The renderer keeps its terminal, input stream, and last frame. Closing a split restores the original layout and viewport without clearing the screen or switching terminal modes. An explicit external edit still pauses the terminal.
+On compatible Pi fullscreen hosts, BTW hides its own command overlay and uses Kit's `mountFullscreenLayout()` to put the live main layout beside the side thread. Closing the split restores the last active layout and viewport without clearing the screen or switching terminal modes. If Plan Mode removed a pane while BTW was open, returning to Main or changing BTW pages does not bring it back. An explicit external edit still pauses the terminal.
 
 Pi 1.12.0 registers viewport input before extensions. A normal extension listener misses mouse presses and cannot reserve overlapping keys. BTW puts one scoped listener first, preserving the relative order of Pi's listeners. It routes cancellation, manual copy, and pane input before Pi handles navigation. On exit BTW removes its listener, closes split search, restores copy settings, and redirects any return focus from the retired pane to Main. Cleanup does not replace a newer layout.
 
@@ -238,13 +238,13 @@ The workflow guide states this timing; renaming or adding queue controls require
 
 ## Retained BTW runtime deviation
 
-The workaround stays in BTW; Kit has no private-layout adapter or extension-specific coordination branch.
+BTW reads and validates Pi's private layout state. Kit checks layout ownership and restores active roots through the public setter. It has no private-layout adapter or extension-specific branch.
 Public native components still provide layout, editing, selection, search, and scrolling.
 The missing contract is composition with the host workspace, not a replacement rendering engine.
 
 | Runtime dependency | Owner and purpose | Removal condition |
 | --- | --- | --- |
-| Private host `layoutRoot` read | `fullscreen-ui.ts` obtains the native main layout for a split workspace. | A public live main-thread surface. |
+| Private host `layoutRoot` read | `fullscreen-ui.ts` validates the main layout. `native-split.ts` supplies the current root to Kit for identity checks. | A public live main-thread surface. |
 | Private host `currentLayout.primaryScrollView` read | `fullscreen-ui.ts` uses the viewport from Pi's actual layout pass instead of guessing from component children. | A public active-viewport capability. |
 | Private workspace `currentLayout.primaryScrollView` write | `fullscreen-renderer.ts` points native viewport actions and search at the active pane. | An owned public viewport-selection operation. |
 | Private host `inputListeners` order | `native-split.ts` runs the split listener before Pi consumes viewport keys and mouse events. | A public input-priority API. |

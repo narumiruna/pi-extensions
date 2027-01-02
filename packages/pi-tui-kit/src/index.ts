@@ -66,6 +66,11 @@ export {
   type FullscreenHandoffOptions,
 } from "./fullscreen-handoff.js";
 export {
+  type FullscreenLayoutOptions,
+  type MountedFullscreenLayout,
+  mountFullscreenLayout,
+} from "./fullscreen-layout.js";
+export {
   HorizontalRule,
   type HorizontalRuleLabelAlignment,
   type HorizontalRuleOptions,
