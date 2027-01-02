@@ -69,6 +69,7 @@ The default **Fullscreen** layout gives the side thread the complete workspace.
 In compatible Pi fullscreen sessions, opening and closing either split keeps the terminal on the same screen. Regular Pi, an active overlay or text selection, or missing renderer controls can require a [terminal switch](./core-alignment.md#shared-physical-handoff-extraction).
 A single muted divider separates the panes. Click either pane to move keyboard focus, or press the pane-switch key if you configured one.
 `switchPane` is unbound by default; the footer shows a switch-key hint only when a configured key is usable. See [Keybindings](../README.md#keybindings).
+In a native split, a Main dialog does not take keystrokes from the side pane. Switch to Main or close the split to answer the dialog.
 Nested overlays keep their input ownership and block background pane switching.
 Drag the divider with the primary mouse button to resize the side thread between 20% and 80% of the workspace.
 Releasing the button saves that side-thread ratio for either pane placement; a failed save restores the last saved width and reports the error.

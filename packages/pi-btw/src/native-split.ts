@@ -1,5 +1,6 @@
 import {
   type Component,
+  Container,
   type KeybindingsManager,
   ScrollView,
   type TUI,
@@ -15,6 +16,11 @@ export function nativeSplitFor(parent: TUI, editor: Component | null): NativeSpl
   if (parent.mode !== "fullscreen" || !editor?.handleInput) return undefined;
   const tui = parent.valueOf();
   if (!(tui instanceof TuiAltScreen)) return undefined;
+  const editorSlot = tui.children.find(
+    (child): child is Container =>
+      child instanceof Container && child.children.length === 1 && child.children[0] === editor,
+  );
+  if (!editorSlot) return undefined;
   const layout: unknown = Reflect.get(tui, "currentLayout");
   const listeners: unknown = Reflect.get(tui, "inputListeners");
   const overlays: unknown = Reflect.get(tui, "overlayStack");
@@ -46,7 +52,7 @@ export function nativeSplitFor(parent: TUI, editor: Component | null): NativeSpl
     typeof Reflect.get(tui, "closeSearch") !== "function"
   )
     return undefined;
-  return new NativeSplit(tui, editor, main as Component, layout.primaryScrollView, listeners, overlays);
+  return new NativeSplit(tui, editorSlot, main as Component, layout.primaryScrollView, listeners, overlays);
 }
 
 export class NativeSplit {
@@ -54,15 +60,27 @@ export class NativeSplit {
   private mounted?: MountedFullscreenLayout;
   private paneListener?: TuiInputListener;
   private originalCopyOnSelect?: boolean;
+  private selectorFocus?: Component;
 
   constructor(
     readonly tui: TuiAltScreen,
-    readonly editor: Component,
+    private readonly editorSlot: Container,
     public mainLayout: Component,
     readonly mainScrollView: ScrollView,
     private readonly listeners: Set<TuiInputListener>,
     private readonly overlays: { component: Component; preFocus: Component | null }[],
   ) {}
+
+  get mainTarget(): Component | null {
+    const current = this.editorSlot.children[0];
+    if (current instanceof Container) {
+      const focus = this.tui.getFocusedComponent();
+      if (focus && current.children.includes(focus)) this.selectorFocus = focus;
+      if (this.selectorFocus && current.children.includes(this.selectorFocus)) return this.selectorFocus;
+    }
+    this.selectorFocus = undefined;
+    return current ?? null;
+  }
 
   hasFocusedOverlay(): boolean {
     const focus = this.tui.getFocusedComponent();
@@ -74,6 +92,7 @@ export class NativeSplit {
       ? undefined
       : manualCopyListener(this.tui, keys, this.copyPasteGuard, () => this.hasFocusedOverlay());
     const dispatch: TuiInputListener = (data) => {
+      if (this.mounted && !this.mounted.isCurrent()) return undefined;
       const result = cancel(data);
       if (result) return result;
       if (!this.paneListener && !this.hasFocusedOverlay()) return { consume: true };
@@ -119,11 +138,12 @@ export class NativeSplit {
     } finally {
       const restored = mounted.restore();
       if (restored) this.mainLayout = restored;
+      const target = this.mainTarget;
       for (const entry of this.overlays) {
-        if (entry.preFocus === side || entry.preFocus === mainInput) entry.preFocus = this.editor;
+        if (entry.preFocus === side || entry.preFocus === mainInput) entry.preFocus = target;
       }
       const focus = this.tui.getFocusedComponent();
-      if (focus === side || !focus) this.tui.setFocus(this.editor);
+      if (focus === side || !focus) this.tui.setFocus(target);
     }
   }
 
@@ -132,7 +152,7 @@ export class NativeSplit {
     if (this.originalCopyOnSelect === undefined) return;
     this.tui.setCopyOnSelect(this.originalCopyOnSelect);
     if (Reflect.get(this.tui, "layoutRoot") !== this.mainLayout) return;
-    if (this.tui.getFocusedComponent() === mainInput) this.tui.setFocus(this.editor);
+    if (this.tui.getFocusedComponent() === mainInput) this.tui.setFocus(this.mainTarget);
     if (redraw) this.tui.renderNow();
   }
 }

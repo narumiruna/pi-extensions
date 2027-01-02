@@ -12,7 +12,9 @@ On compatible Pi fullscreen hosts, BTW hides its own command overlay and uses Ki
 
 Pi 1.12.0 registers viewport input before extensions. A normal extension listener misses mouse presses and cannot reserve overlapping keys. BTW puts one scoped listener first, preserving the relative order of Pi's listeners. It routes cancellation, manual copy, and pane input before Pi handles navigation. On exit BTW removes its listener, closes split search, restores copy settings, and redirects any return focus from the retired pane to Main. Cleanup does not replace a newer layout.
 
-Regular Pi, the fullscreen-only BTW layout, and fullscreen hosts without the required controls use the dedicated path below. BTW also uses that path if an overlay, search, or text selection already owns state. Both split paths still need a usable main layout and viewport in fullscreen Pi. Floating uses neither path.
+BTW finds the editor container among Pi's mounted children and follows its current dialog, selector, or editor. Pi can change focus when a dialog opens or closes. Before dispatching input, BTW restores focus to the selected pane unless an overlay owns input. A pending mouse press takes effect before a key in the same input batch.
+
+Regular Pi, the fullscreen-only BTW layout, and fullscreen hosts without an identifiable editor container or the required controls use the dedicated path below. BTW also uses that path if an overlay, search, or text selection already owns state. Both split paths still need a usable main layout and viewport in fullscreen Pi. Floating uses neither path.
 
 Run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py` after building Kit and BTW. For both native splits the PTY checks that entry and cancellation from search produce no terminal restart, alternate-screen switch, or screen clear. It waits for a complete full-width Main editor frame before sending the next character.
 

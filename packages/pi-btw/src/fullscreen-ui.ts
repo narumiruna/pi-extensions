@@ -206,7 +206,7 @@ class BtwFullscreenHost<T> implements Component {
     this.mainThreadInput = new BtwMainThreadInput(
       initialMainInput,
       () => {
-        if (this.native) return this.native.editor;
+        if (this.native) return this.native.mainTarget;
         const target = getFocusedComponent(parent);
         return target === this ? initialMainInput : target;
       },
@@ -723,13 +723,14 @@ class BtwFullscreenHost<T> implements Component {
                   : {}),
               });
               const onInput: TuiInputListener = (data) => {
-                if (this.native && this.native.tui.getFocusedComponent() === this.native.editor) {
-                  splitPane?.activatePane("main");
-                }
-                return splitPane?.handleTerminalInput(data) ? { consume: true } : undefined;
+                if (this.native) this.mainThreadInput.refreshTarget();
+                return splitPane?.handleTerminalInput(data, this.native?.tui.getFocusedComponent())
+                  ? { consume: true }
+                  : undefined;
               };
               this.panePasteGuard = splitPane.pasteGuard;
               if (this.native) {
+                this.mainThreadInput.refreshTarget();
                 this.native.mount(splitPane.getFullscreenLayout(), onInput);
               } else {
                 removePaneFocusListener =

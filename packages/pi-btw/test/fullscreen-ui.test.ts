@@ -642,6 +642,7 @@ function createInputHandoffHarness(
   const mainInput = new MainInput();
   mainInput.text = options.editorText ?? "";
   editorContainer.addChild(mainInput);
+  parent.addChild(editorContainer);
   let mainScrollView: ScrollView | undefined;
   if (options.fullscreenParent) {
     mainScrollView = new ScrollView(
@@ -662,8 +663,6 @@ function createInputHandoffHarness(
         { component: editorContainer, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
       ]),
     );
-  } else {
-    parent.addChild(editorContainer);
   }
   parent.setFocus(mainInput);
   parent.start();
@@ -732,6 +731,11 @@ function createInputHandoffHarness(
   return {
     ctx,
     mainInput,
+    replaceEditor(component: Component, focus = component) {
+      editorContainer.clear();
+      editorContainer.addChild(component);
+      parent.setFocus(focus);
+    },
     mainScrollView,
     notifications,
     parent,
@@ -1004,11 +1008,11 @@ test.each(["separate", "batched", "after selector"])("external editor after a na
   try {
     if (route === "after selector") {
       const selector = new SideInput();
-      h.parent.setFocus(selector);
+      h.replaceEditor(selector);
       terminal.send("x");
       assert.deepEqual(selector.inputs, ["x"]);
       // Selecting an item by mouse restores Pi's editor without a key reaching the adapter.
-      h.parent.setFocus(h.mainInput);
+      h.replaceEditor(h.mainInput);
     } else {
       terminal.send(SWITCH);
     }
@@ -1130,6 +1134,22 @@ test("external editor cancellation waits for a pending drain without launching",
     assert.deepEqual(terminal.lifecycle.slice(count), ["stop", "start"]);
     terminal.send("y");
     assert.equal(h.mainInput.text, "y");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("a partial terminal stop during external editing restores native Main input", async () => {
+  const h = await editorSplit("right-pane", true);
+  try {
+    const failure = new Error("stop failed after detaching input");
+    h.terminal.failNextStop(failure);
+    h.terminal.send(EXTERNAL);
+    await assert.rejects(h.running, (error) => error instanceof AggregateError && error.errors.includes(failure));
+    assert.deepEqual(h.edits, []);
+    assert.deepEqual(h.terminal.lifecycle, ["start", "stop", "start"]);
+    h.terminal.send("restored");
+    assert.equal(h.mainInput.text, "restored");
   } finally {
     await h.cleanup();
   }
@@ -2327,6 +2347,66 @@ test.each(["left-pane", "right-pane"] as const)(
   },
 );
 
+test("opening and closing a Main dialog cannot redirect side input", async () => {
+  const h = await editorSplit("right-pane", true);
+  const dialog = new MainInput();
+  try {
+    h.terminal.send(SWITCH);
+    h.replaceEditor(dialog);
+    h.terminal.send("\r");
+    assert.deepEqual(dialog.inputs, []);
+    assert.equal(h.side.inputs.at(-1), "\r");
+    assert.equal(h.side.focused, true);
+    h.replaceEditor(h.mainInput);
+    h.terminal.send(" still side");
+    assert.equal(h.side.text, "side draft still side");
+    assert.equal(h.mainInput.text, "");
+    assert.equal(h.mainScrollView?.primary, false);
+    h.terminal.send(SWITCH);
+    h.terminal.send("main");
+    assert.equal(h.mainInput.text, "main");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test.each(["side", "main", "overlay"])("a live Main selector survives pane switches and exit from %s", async (exit) => {
+  const h = await editorSplit("left-pane", true);
+  const selector = Object.assign(new MainInput(), { capturesViewportInput: true });
+  try {
+    if (exit === "main") {
+      const wrapper = new Container();
+      wrapper.addChild(selector);
+      h.replaceEditor(wrapper, selector);
+    } else {
+      h.replaceEditor(selector);
+    }
+    h.terminal.send(SWITCH);
+    h.terminal.send(" side");
+    h.terminal.send(SWITCH);
+    assert.equal(selector.focused, true);
+    h.terminal.send("\x1b[5~");
+    assert.deepEqual(selector.inputs, ["\x1b[5~"]);
+    h.terminal.send("selected");
+    assert.equal(selector.text, "selected");
+    assert.equal(h.mainInput.text, "");
+    if (exit !== "main") h.terminal.send(SWITCH);
+    const overlay = exit === "overlay" ? h.parent.showOverlay(new SideInput()) : undefined;
+    h.close();
+    await h.running;
+    if (overlay) {
+      assert.ok(overlay.isFocused());
+      overlay.hide();
+    }
+    assert.equal(h.parent.getFocusedComponent(), selector);
+    h.terminal.send("!");
+    assert.equal(selector.text, "selected!");
+    assert.equal(h.mainInput.focused, false);
+  } finally {
+    await h.cleanup();
+  }
+});
+
 test("native split cancellation closes its search and preserves an unrelated overlay's focus", async () => {
   const keys = createBtwTestKeybindings();
   keys.setUserBindings({ "tui.altScreen.search": "ctrl+f" });
@@ -2418,12 +2498,14 @@ test("disposing a native split leaves a replacement layout and focus alone", asy
     assert.deepEqual(h.terminal.lifecycle, ["start"]);
     parent.setLayoutRoot(replacement);
     parent.setFocus(replacement);
+    h.terminal.send("before ");
+    assert.equal(replacement.text, "before ");
     controller.abort();
     await assert.rejects(running, /disposed/);
     assert.equal(Reflect.get(parent, "layoutRoot"), replacement);
     assert.equal(parent.getFocusedComponent(), replacement);
     h.terminal.send("new");
-    assert.equal(replacement.text, "new");
+    assert.equal(replacement.text, "before new");
     assert.deepEqual(h.terminal.lifecycle, ["start"]);
   } finally {
     controller.abort();
