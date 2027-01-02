@@ -55,7 +55,11 @@ Start Pi in a directory with a `README.md` file. Send a message containing
 graphics support, try a workspace image link such as `[Cat Photo](./cat.png)`.
 
 In fullscreen mode, click the **label or badge** to let Pi open the link.
-Click **📄** before it to copy the Markdown destination. With a compatible
+Left-click **📄** before it to copy the original Markdown destination. You
+can press on either cell and release on the other. If you drag outside the
+icon, Pi handles text selection instead, even if you return to the icon.
+
+With a compatible
 [`@narumitw/pi-files`](https://www.npmjs.com/package/@narumitw/pi-files)
 loaded, **📄** offers two actions for project files:
 
@@ -170,7 +174,8 @@ or stored session history.
 - File actions, copy buttons, **Click block**, and quote and table selection require
   fullscreen SGR mouse reporting and finished user or assistant messages.
   Keep drags within one top-level quote or table. After switching to fullscreen
-  during a session, run `/reload` to enable quote and table selection.
+  during a session, run `/reload` to enable clicks across both cells of **📄**
+  and quote and table selection.
   Table selection was tested with Pi 1.8.0 and 1.9.1.
 - Hover previews require fullscreen mode, OSC 8 hyperlinks, and mouse movement
   reports without a button press. Pi does not request these reports in tmux,

@@ -31,7 +31,11 @@ interface Range {
   end: Point;
 }
 
+type FileHitTest = (x: number, y: number) => boolean;
+
 interface MouseReport {
+  x: number;
+  y: number;
   button: number;
   release: boolean;
 }
@@ -73,7 +77,12 @@ function pointInTranscript(point: Point | undefined): point is Point {
   return Boolean(point?.scrollView && Number.isSafeInteger(point.row) && Number.isSafeInteger(point.col));
 }
 
-export function createTranscriptSelection(reference: TUI, theme: Theme, codeBlockIndent: string | undefined) {
+export function createTranscriptSelection(
+  reference: TUI,
+  theme: Theme,
+  codeBlockIndent: string | undefined,
+  beginFilePress?: (x: number, y: number) => FileHitTest | undefined,
+) {
   if (reference.mode !== "fullscreen") return;
   const tui = reference.valueOf() as TUI;
   if (tui.mode !== "fullscreen" || !Object.isExtensible(tui)) return;
@@ -95,6 +104,7 @@ export function createTranscriptSelection(reference: TUI, theme: Theme, codeBloc
     text: host.getActiveSelectionText.bind(host),
   };
   let press: Press | undefined;
+  let filePress: { point: Point; contains: FileHitTest; x: number } | undefined;
   let disposed = false;
 
   function quoteSelection(hit: QuoteHit, bounds: Range, read: Press["read"]) {
@@ -191,11 +201,23 @@ export function createTranscriptSelection(reference: TUI, theme: Theme, codeBloc
       const primaryButton = (event.button & 3) === 0;
       const motion = (event.button & 32) !== 0;
       const primaryPress = primaryButton && !motion && !event.release;
-      if (primaryPress) press = undefined;
+      let contains: FileHitTest | undefined;
+      if (primaryPress) {
+        press = undefined;
+        filePress = undefined;
+        if (event.button === 0) contains = beginFilePress?.(event.x, event.y);
+      } else if (filePress) {
+        const continuation = event.release ? event.button === 0 || event.button === 3 : event.button === 32;
+        const inside = continuation && host.selectionAnchor === filePress.point && filePress.contains(event.x, event.y);
+        if (inside && !event.release) return;
+        if (inside) event = { ...event, x: filePress.x };
+        filePress = undefined;
+      }
       original.mouse(event);
       if (!primaryPress || disposed || tui.hasOverlay() || host.selectionGranularity !== "character") return;
       const point = host.selectionAnchor;
       if (!pointInTranscript(point)) return;
+      if (contains) filePress = { point, contains, x: event.x };
       const read = (row: number) => host.getSelectionSourceLine({ ...point, row });
       const hit = quotes.hitAt(read, point.row, point.col) ?? tables.hitAt(read, point.row, point.col);
       if (hit) press = { point, hit, read, columns: tui.terminal.columns, rows: tui.terminal.rows };
@@ -256,6 +278,7 @@ export function createTranscriptSelection(reference: TUI, theme: Theme, codeBloc
         tui.requestRender();
       }
       press = undefined;
+      filePress = undefined;
       tables.clear();
       quotes.clear();
     },
