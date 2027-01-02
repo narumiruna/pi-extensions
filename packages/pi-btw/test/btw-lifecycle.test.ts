@@ -1028,6 +1028,27 @@ test("shared UI identity does not couple different session managers", async () =
   assert.equal(signals[1]?.aborted, true);
 });
 
+test("the first question uses the prepared Markdown only once and later views prepare their own content", async () => {
+  const app = harness({
+    runFullscreen: async (ctx, run) => {
+      assert.equal(markdown.prepareBtwTranscriptMarkdown.mock.calls.length, 1);
+      return run(ctx);
+    },
+  });
+  vi.spyOn(app.ctx.ui, "custom")
+    .mockResolvedValueOnce({ kind: "error", message: "first" })
+    .mockResolvedValueOnce({ kind: "submit", question: "second" })
+    .mockResolvedValueOnce({ kind: "error", message: "second" })
+    .mockResolvedValueOnce({ kind: "close" });
+  await app.emit("session_start");
+  await app.command("first");
+  await app.emit("session_shutdown");
+  assert.deepEqual(
+    markdown.prepareBtwTranscriptMarkdown.mock.calls.map(([, question]) => question),
+    ["first", undefined, "second", undefined],
+  );
+});
+
 for (const question of ["question", ""]) {
   test(`late ${question ? "answer" : "composer"} preparation cannot mount UI or start a provider`, async () => {
     const entered = deferred();

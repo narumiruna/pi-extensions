@@ -132,12 +132,15 @@ function protocolInputs(first: string, second: string): string[] {
   ];
 }
 
-export function btwKeysOverlap(first: string, second: string): boolean {
-  const normalized = normalizeBtwKey(first);
-  if (normalized === undefined) return false;
-  return [...inputsFor(normalized), ...protocolInputs(normalized, second), ...protocolInputs(second, normalized)].some(
-    (input) => matchesKey(input, normalized as KeyId) && matchesKey(input, second as KeyId),
+function inputsOverlap(first: string, second: string, inputs: readonly string[]): boolean {
+  return [...inputs, ...protocolInputs(first, second), ...protocolInputs(second, first)].some(
+    (input) => matchesKey(input, first as KeyId) && matchesKey(input, second as KeyId),
   );
+}
+
+export function btwKeysOverlap(first: string, second: string): boolean {
+  const key = normalizeBtwKey(first);
+  return key !== undefined && inputsOverlap(key, second, inputsFor(key));
 }
 
 export interface BtwShortcuts {
@@ -221,6 +224,16 @@ function resolveShortcutSnapshot(
   copyOnSelect: boolean,
   floatingBlockers: readonly string[] | undefined,
 ): BtwShortcuts {
+  const inputCache = new Map<string, string[]>();
+  const lookup = (key: string) => {
+    let inputs = inputCache.get(key);
+    if (!inputs) {
+      inputs = inputsFor(key);
+      inputCache.set(key, inputs);
+    }
+    return inputs;
+  };
+  const overlaps = (first: string, second: string) => inputsOverlap(first, second, lookup(first));
   const reserved = reservedKeys(keybindings, copyOnSelect);
   const actions =
     floatingBlockers === undefined
@@ -248,11 +261,10 @@ function resolveShortcutSnapshot(
   const usable = (action: BtwShortcutAction, candidate: string, inherited = false): string | undefined => {
     const key = normalizeBtwKey(candidate);
     if (!key || (!inherited && isTextKey(key))) return undefined;
-    const inputs = inputsFor(key);
-    if (!inputs.length) return undefined;
+    if (!lookup(key).length) return undefined;
     if (action === "exit" && key === "ctrl+c") return key;
-    if (reserved.some((other) => typeof other === "string" && btwKeysOverlap(key, other))) return undefined;
-    if (isBtwOptInShortcut(action) && floatingBlockers?.some((other) => btwKeysOverlap(key, other))) return undefined;
+    if (reserved.some((other) => typeof other === "string" && overlaps(key, other))) return undefined;
+    if (isBtwOptInShortcut(action) && floatingBlockers?.some((other) => overlaps(key, other))) return undefined;
     return key;
   };
   const candidates: BtwKeybindingOverrides = {};
@@ -274,7 +286,7 @@ function resolveShortcutSnapshot(
       const candidate = candidates[action];
       return (
         candidate !== undefined &&
-        actions.some((other) => other !== action && proposedKeys(other).some((key) => btwKeysOverlap(candidate, key)))
+        actions.some((other) => other !== action && proposedKeys(other).some((key) => overlaps(candidate, key)))
       );
     });
     if (!rejected.length) break;
@@ -290,7 +302,7 @@ function resolveShortcutSnapshot(
     const effective = selected
       ? [selected]
       : availableDefaults[action].filter(
-          (key) => !actions.some((other) => other !== action && keys[other].some((used) => btwKeysOverlap(key, used))),
+          (key) => !actions.some((other) => other !== action && keys[other].some((used) => overlaps(key, used))),
         );
     if (action === "exit") keys[action] = [...new Set([...effective, "ctrl+c"])];
     else if (action === "importMainUpdates") keys[action] = effective.slice(0, 1);

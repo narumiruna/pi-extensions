@@ -18,7 +18,7 @@ import {
   VStack,
 } from "@earendil-works/pi-tui";
 import { FullscreenTerminal } from "@narumitw/pi-tui-kit/testing";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { createMockPi } from "../../../test/support.js";
 import btw from "../src/btw.js";
 import { type BtwFullscreenTuiFactory, runBtwFullscreen } from "../src/fullscreen-ui.js";
@@ -61,8 +61,10 @@ function createHarness(
     keybindings?: KeybindingsManager;
     fullscreenStopError?: Error;
     hardCancelRemoveError?: unknown;
+    drainInput?(): Promise<void>;
     layoutMountError?: Error;
     focusError?: Error;
+    renderError?: Error;
     parentOverlayHideError?: Error;
     parentStartError?: Error;
     signal?: AbortSignal;
@@ -79,7 +81,7 @@ function createHarness(
   const parent = {
     mode: options.parentMode ?? "regular",
     layoutRoot: options.parentLayout,
-    terminal: { rows: 24, columns: 80 },
+    terminal: { rows: 24, columns: 80, drainInput: options.drainInput },
     getShowHardwareCursor: () => false,
     stop: (options?: { preserveScreen?: boolean }) => {
       events.push(`parent.stop:${String(options?.preserveScreen)}`);
@@ -127,6 +129,10 @@ function createHarness(
     stop(stopOptions?: { preserveScreen?: boolean }) {
       events.push(`fullscreen.stop:${String(stopOptions?.preserveScreen)}`);
       if (options.fullscreenStopError) throw options.fullscreenStopError;
+    },
+    renderNow() {
+      events.push("fullscreen.renderNow");
+      if (options.renderError) throw options.renderError;
     },
     requestRender() {
       events.push("fullscreen.render");
@@ -208,8 +214,68 @@ function createHarness(
   };
 }
 
+test("a pending input drain allows shortcut preparation but delays the opening hint", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const draining = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const keys = createBtwTestKeybindings();
+  const getKeys = vi.spyOn(keys, "getKeys");
+  const harness = createHarness({
+    keybindings: keys,
+    drainInput: () => {
+      draining.resolve();
+      return release.promise;
+    },
+  });
+  const running = runBtwFullscreen(
+    harness.ctx,
+    async () => "done",
+    { layout: "right-pane" },
+    { createTui: harness.createTui },
+  );
+  try {
+    await draining.promise;
+    assert.ok(getKeys.mock.calls.some(([id]) => id === "app.thinking.cycle"));
+    vi.advanceTimersByTime(149);
+    assert.deepEqual(harness.outerComponent?.render(80), []);
+    assert.deepEqual(harness.events, []);
+    vi.advanceTimersByTime(1);
+    assert.deepEqual(harness.events, ["parent.render:undefined"]);
+    assert.deepEqual(harness.outerComponent?.render(80), ["Opening btw side thread…"]);
+  } finally {
+    release.resolve();
+    await running;
+  }
+  assert.deepEqual(harness.outerComponent?.render(80), []);
+});
+
+test("a fast handoff cancels the opening hint while the side thread stays open", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const mounted = Promise.withResolvers<void>();
+  const close = Promise.withResolvers<void>();
+  const harness = createHarness();
+  const running = runBtwFullscreen(
+    harness.ctx,
+    async () => {
+      mounted.resolve();
+      await close.promise;
+    },
+    { layout: "right-pane" },
+    { createTui: harness.createTui },
+  );
+  try {
+    await mounted.promise;
+    vi.advanceTimersByTime(300);
+    assert.deepEqual(harness.outerComponent?.render(80), []);
+    assert.ok(!harness.events.includes("parent.render:undefined"));
+  } finally {
+    close.resolve();
+    await running;
+  }
+});
+
 for (const layout of ["left-pane", "right-pane"] as const) {
-  test(`${layout} signals readiness once after mounting and focus, not after later root changes`, async () => {
+  test(`${layout} signals readiness once after the first focused frame, not after later root changes`, async () => {
     const harness = createHarness();
     const close: Array<(value: string) => void> = [];
     let ready = 0;
@@ -249,7 +315,8 @@ for (const layout of ["left-pane", "right-pane"] as const) {
     assert.equal(await running, "closed");
     assert.equal(readyWithFirstRoot, 1);
     assert.equal(ready, 1);
-    assert.deepEqual(readyEvents, ["fullscreen.layout", "fullscreen.focus", "fullscreen.render"]);
+    assert.deepEqual(readyEvents, ["fullscreen.layout", "fullscreen.focus", "fullscreen.renderNow"]);
+    assert.equal(harness.events.filter((event) => event === "fullscreen.renderNow").length, 1);
   });
 }
 
@@ -275,12 +342,17 @@ test("a fullscreen-only root never signals split readiness", async () => {
   close?.();
   await running;
   assert.equal(ready, false);
+  assert.equal(harness.events.includes("fullscreen.renderNow"), true);
 });
 
-for (const stage of ["layout", "focus"] as const) {
+for (const stage of ["layout", "focus", "render"] as const) {
   test(`failed split ${stage} cannot signal readiness`, async () => {
     const failure = new Error(`${stage} failed`);
-    const harness = createHarness(stage === "layout" ? { layoutMountError: failure } : { focusError: failure });
+    const harness = createHarness({
+      layoutMountError: stage === "layout" ? failure : undefined,
+      focusError: stage === "focus" ? failure : undefined,
+      renderError: stage === "render" ? failure : undefined,
+    });
     let ready = false;
     let disposed = 0;
     const running = runBtwFullscreen(

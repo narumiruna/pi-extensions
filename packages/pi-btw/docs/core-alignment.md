@@ -30,7 +30,13 @@ After building Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-h
 
 ## Command and workspace lifetimes
 
-A split workspace releases Pi's command wait after its first non-overlay root mounts, receives focus, and requests rendering.
+For split and fullscreen layouts, BTW loads the transcript views and prepares any required Mermaid renderer before Pi gives up the terminal.
+While Pi drains input, BTW resolves shortcuts and shows `Opening btw side thread…` only if the handoff takes at least 150 ms.
+Each shortcut snapshot scans terminal inputs once per normalized key. A change in Kitty keyboard mode rebuilds the snapshot.
+
+After mounting and focusing the first non-overlay view, BTW calls `renderNow()` instead of waiting for Pi's scheduled redraw.
+Later views use normal render scheduling. Pi still switches terminal screens, so a brief flash is possible.
+A split workspace releases Pi's command wait only after the first render succeeds.
 This lets Pi's idle loop consume main-pane submissions without closing BTW; the streaming path keeps Pi's normal steering behavior.
 The initial manager and fullscreen-only BTW layout remain modal: Pi waits for them to close.
 
@@ -57,6 +63,7 @@ sequenceDiagram
     Pi->>Command: Await command handler
     Command->>Lifetime: Track complete workspace task
     Command->>View: Mount and focus split
+    View->>View: Render first frame immediately
     View-->>Command: onSplitReady, once
     Command-->>Pi: Command wait completes
     Pi->>Pi: Consume main submissions normally
@@ -72,7 +79,7 @@ sequenceDiagram
 ```
 
 `btw-lifecycle.test.ts` verifies the separate completion boundaries, startup overlap, error visibility, stale readiness, and shutdown draining.
-`fullscreen-ui.test.ts` verifies readiness ordering, one-time publication, failed mounting/focus, and late factories.
+`fullscreen-ui.test.ts` verifies the delayed opening hint, one-time readiness after rendering, failures during mount, focus or rendering, and late factories.
 The local-provider `fullscreen-handoff-smoke.py` routes verify main-provider completion before BTW closes and use `agent_settled` for the final-idle barrier. After building Pi TUI Kit and BTW, run `uv run python packages/pi-btw/test/fullscreen-handoff-smoke.py --floating-switch` from the repository root to also check floating keyboard switches in regular mode, fullscreen mouse switches, and native main submission and steering. The keyboard routes set `switchPane` explicitly; the floating mouse routes leave it unbound. The smoke finds the floating frame by `BTW`, clicks a visible transcript row inside it, and checks focus by which editor receives input.
 These checks retain the private-layout and shared-terminal limits below; readiness is not a physical-terminal visual acceptance signal.
 

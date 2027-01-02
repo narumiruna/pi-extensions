@@ -211,7 +211,7 @@ const runFloatingOnFirstUse: RunBtwFloating = async (ctx, run, keybindings, onRe
 };
 
 const runFullscreenOnFirstUse: RunBtwFullscreen = async (ctx, run, options) => {
-  const { runBtwFullscreen } = await import("./fullscreen-ui.js");
+  const [{ runBtwFullscreen }] = await Promise.all([import("./fullscreen-ui.js"), import("./transcript-pager.js")]);
   if (ctx.signal?.aborted || options?.signal?.aborted || options?.canRestoreParent?.() === false) {
     throw new DOMException("Pi BTW session ended", "AbortError");
   }
@@ -345,6 +345,7 @@ export default function btw(pi: ExtensionAPI, dependencies: BtwExtensionDependen
       return;
     }
     const startingTurnCount = state?.thread.turns.length ?? 0;
+    let initialMarkdown: BtwMarkdownTransformers | undefined;
 
     const openThread = (workspaceCtx: ExtensionCommandContext) => {
       if (workspaceCtx.signal?.aborted) return Promise.resolve({ kind: "closed" as const });
@@ -363,6 +364,7 @@ export default function btw(pi: ExtensionAPI, dependencies: BtwExtensionDependen
       return lifetime.track(
         runThread({
           initialQuestion: question || undefined,
+          initialMarkdown: state.thread.turns.length === startingTurnCount ? initialMarkdown : undefined,
           selected: resolution.selected,
           thinkingLevel: state.thinkingLevel,
           rememberThinkingLevelChanges: !sameAsMainThinkingLevel && effectiveRememberThinkingLevelChanges(settings),
@@ -388,6 +390,14 @@ export default function btw(pi: ExtensionAPI, dependencies: BtwExtensionDependen
           }
         }
       } else {
+        if (state || question) {
+          initialMarkdown = await prepareBtwTranscriptMarkdown(
+            state ? sideTranscript(state.thread) : [],
+            question,
+            lifetime.signal,
+          );
+          if (!initialMarkdown || lifetime.signal.aborted) return;
+        }
         await runFullscreen(ctx, openThread, {
           signal: lifetime.signal,
           canRestoreParent: lifetime.canRestoreParent,
@@ -488,6 +498,7 @@ type BtwBringToMainDelivery = "loaded" | "back" | "closed";
 
 interface RunBtwThreadOptions {
   initialQuestion?: string;
+  initialMarkdown?: BtwMarkdownTransformers;
   selected: ResolvedBtwModel;
   thinkingLevel: BtwThinkingLevel;
   rememberThinkingLevelChanges?: boolean;
@@ -499,6 +510,7 @@ interface RunBtwThreadOptions {
 
 export async function runBtwThread({
   initialQuestion,
+  initialMarkdown,
   selected,
   thinkingLevel,
   rememberThinkingLevelChanges = false,
@@ -553,10 +565,16 @@ export async function runBtwThread({
     while (true) {
       if (ctx.signal?.aborted) return { kind: "closed" };
       if (!pendingQuestion) {
-        const action = await interact(thread, thread.turns.length > 0, ctx, composerDraft, createThinkingControl(), {
-          id: selected.model.id,
-          provider: selected.model.provider,
-        });
+        const action = await interact(
+          thread,
+          thread.turns.length > 0,
+          ctx,
+          composerDraft,
+          createThinkingControl(),
+          { id: selected.model.id, provider: selected.model.provider },
+          initialMarkdown,
+        );
+        initialMarkdown = undefined;
         if (ctx.signal?.aborted || action.kind === "close") return { kind: "closed" };
         if (action.kind === "importMainUpdates") {
           composerDraft = action.questionDraft;
@@ -584,13 +602,22 @@ export async function runBtwThread({
         pendingQuestion = action.question;
       }
 
-      const result = await ask(thread, pendingQuestion, selected, activeThinkingLevel, ctx, {
-        questions: steeringQuestions,
-        submit: (question) => {
-          if (!ctx.signal?.aborted) steeringQuestions.push(question);
+      const result = await ask(
+        thread,
+        pendingQuestion,
+        selected,
+        activeThinkingLevel,
+        ctx,
+        {
+          questions: steeringQuestions,
+          submit: (question) => {
+            if (!ctx.signal?.aborted) steeringQuestions.push(question);
+          },
+          thinking: createThinkingControl(),
         },
-        thinking: createThinkingControl(),
-      });
+        initialMarkdown,
+      );
+      initialMarkdown = undefined;
       if (ctx.signal?.aborted) return { kind: "closed" };
       if (result.kind === "aborted") {
         notifySafely(ctx, "Cancelled", "info");
@@ -917,10 +944,11 @@ async function askThreadQuestion(
   thinkingLevel: BtwThinkingLevel,
   ctx: ExtensionCommandContext,
   steering: BtwThreadSteeringControl,
+  initialMarkdown?: BtwMarkdownTransformers,
 ) {
   const { BtwAnsweringView } = await import("./transcript-pager.js");
   if (ctx.signal?.aborted) return { kind: "aborted" as const };
-  const createMarkdownTransformers = await prepareCurrentTranscriptMarkdown(thread, question, ctx);
+  const createMarkdownTransformers = initialMarkdown ?? (await prepareCurrentTranscriptMarkdown(thread, question, ctx));
   if (!createMarkdownTransformers || ctx.signal?.aborted) return { kind: "aborted" as const };
   return ctx.ui.custom<Awaited<ReturnType<typeof completeSideThreadTurn>>>((tui, theme, keybindings, done) => {
     let settled = false;
@@ -970,10 +998,12 @@ async function showThreadComposer(
   initialQuestion: string | undefined,
   thinking: BtwThreadThinkingControl,
   model?: BtwDisplayModel,
+  initialMarkdown?: BtwMarkdownTransformers,
 ): Promise<TranscriptPagerAction> {
   const { BtwTranscriptPager } = await import("./transcript-pager.js");
   if (ctx.signal?.aborted) return { kind: "close" };
-  const createMarkdownTransformers = await prepareCurrentTranscriptMarkdown(thread, initialQuestion, ctx);
+  const createMarkdownTransformers =
+    initialMarkdown ?? (await prepareCurrentTranscriptMarkdown(thread, initialQuestion, ctx));
   if (!createMarkdownTransformers || ctx.signal?.aborted) return { kind: "close" };
   let statusLeaf: string | null | undefined;
   let hasUpdates = false;

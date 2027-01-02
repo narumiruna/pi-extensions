@@ -19,6 +19,7 @@ afterEach(() => {
     "../src/main-tree-picker.js",
     "../src/fullscreen-ui.js",
     "../src/transcript-pager.js",
+    "@narumitw/pi-tui-kit/markdown",
     "../src/import-main-updates.js",
   ]) {
     vi.doUnmock(path);
@@ -137,6 +138,33 @@ for (const route of ["menu", "picker", "fullscreen"] as const) {
     });
   }
 }
+
+test("the first conversation page loads on demand before terminal handoff", async () => {
+  const events: string[] = [];
+  vi.doMock("@narumitw/pi-tui-kit/markdown", () => ({
+    prepareMermaidMarkdownRenderer() {
+      events.push("mermaid");
+    },
+    createMermaidMarkdownTransformer() {},
+  }));
+  vi.doMock("../src/transcript-pager.js", () => {
+    events.push("pager");
+    return { BtwAnsweringView: class {}, BtwTranscriptPager: class {} };
+  });
+  vi.doMock("../src/fullscreen-ui.js", () => ({
+    runBtwFullscreen: async () => {
+      events.push("handoff");
+      return { kind: "closed" };
+    },
+  }));
+  const app = harness({ loadSettings: async () => ({ layout: "left-pane" }), showCommandMenu: async () => "start" });
+  await app.emit("session_start");
+  assert.deepEqual(events, []);
+  await app.command("");
+  await app.command("```mermaid\ngraph LR\nA --> B\n```");
+  assert.deepEqual(events, ["pager", "handoff", "mermaid", "handoff"]);
+  await app.emit("session_shutdown");
+});
 
 test("a failed first-use import remains observable and releases the command slot", async () => {
   vi.doMock("../src/fullscreen-ui.js", async () => {
